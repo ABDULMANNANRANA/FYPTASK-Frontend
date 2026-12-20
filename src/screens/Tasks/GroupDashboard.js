@@ -327,6 +327,17 @@ const GroupDashboard = ({ navigation, route }) => {
         task?.IsGroupArrival ??
         false,
 
+      // Recurring group task (carried by /Task/group/{id}/dashboard).
+      isRecurring:
+        task?.isRecurring ??
+        task?.IsRecurring ??
+        false,
+
+      recurrenceType:
+        task?.recurrenceType ??
+        task?.RecurrenceType ??
+        null,
+
       destinationName:
         task?.destinationName ||
         task?.DestinationName ||
@@ -1608,6 +1619,34 @@ const GroupDashboard = ({ navigation, route }) => {
                                 ", "
                               )}
                           </Text>
+                        ) : null}
+
+                        {/* Recurring group task (additive chip, reuses the
+                            existing arrival-chip styling). */}
+                        {task.isRecurring ? (
+                          <View
+                            style={[
+                              styles.arrivalChip,
+                              { borderColor: "#7C3AED" },
+                            ]}
+                          >
+                            <Icon
+                              name="repeat"
+                              size={13}
+                              color="#7C3AED"
+                            />
+
+                            <Text
+                              style={[
+                                styles.arrivalChipText,
+                                { color: "#7C3AED" },
+                              ]}
+                            >
+                              {`REPEATS ${String(
+                                task.recurrenceType || ""
+                              ).toUpperCase()}`.trim()}
+                            </Text>
+                          </View>
                         ) : null}
 
                         {task.isGroupArrival ? (

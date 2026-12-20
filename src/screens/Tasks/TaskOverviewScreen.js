@@ -22,6 +22,7 @@ import { BASE_URL } from '../../config/api';
 import { useTheme } from '../../context/ThemeContext';
 import { useCurrentLocation } from '../../context/LocationContext';
 import { buildOsmMapHtml } from '../../services/osmMap';
+import { describeRecurrence } from '../../utils/recurrence';
 import {
   distanceToTask,
   formatCoordinates,
@@ -283,6 +284,122 @@ const TaskOverviewScreen = ({ navigation, route }) => {
   // only when the API supplies an actual clock value (e.g. 09:30 or 09:30:00).
   const hasDueTime = /^\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(dueTimeText);
   const hasScheduleInfo = hasDateInfo || hasDueTime;
+
+  // ============================================================
+  // RECURRING TASK
+  // The detail API returns a `recurrence` object for tasks that belong to
+  // a series (null otherwise), which is exactly what we need to render the
+  // "Repeats every Monday" card and its actions.
+  // ============================================================
+  const recurrence = task?.recurrence || null;
+  const recurrenceSeriesId = recurrence?.seriesId ?? task?.recurrenceSeriesId ?? null;
+  const recurrenceIsActive = recurrence ? recurrence.isActive !== false : false;
+  const recurrenceText = recurrence
+    ? describeRecurrence(
+        {
+          recurrenceType: recurrence.recurrenceType,
+          daysOfWeek: recurrence.daysOfWeek,
+          dayOfMonth: recurrence.dayOfMonth,
+          description: recurrence.description,
+          isActive: true,
+        },
+        { includeStopped: false }
+      )
+    : '';
+  // Owners always may manage; group members may too and the API is the
+  // final authority (it answers 403 for anybody else).
+  const canManageRecurrence =
+    Boolean(recurrenceSeriesId) &&
+    (task?.groupId != null ||
+      (recurrence?.createdBy != null &&
+        currentUserId != null &&
+        String(recurrence.createdBy) === String(currentUserId)));
+
+  const openRecurrenceEditor = () => {
+    if (!recurrenceSeriesId) return;
+
+    navigation.navigate('EditRecurrenceScreen', {
+      seriesId: recurrenceSeriesId,
+      task: { id: task?.id, title: task?.title },
+    });
+  };
+
+  const stopRecurrence = async () => {
+    if (!recurrenceSeriesId) return;
+
+    Alert.alert(
+      'Stop Recurrence',
+      'No new occurrences will be created. Existing tasks and history are kept.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Stop',
+          style: 'destructive',
+          onPress: async () => {
+            const token = await getToken();
+            if (!token) return;
+
+            try {
+              const response = await fetch(`${BASE_URL}/Task/recurrence/${recurrenceSeriesId}/stop`, {
+                method: 'POST',
+                headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+              });
+
+              const data = await getResponseData(response);
+
+              if (!response.ok || !data?.success) {
+                Alert.alert('Error', data?.message || 'Recurrence could not be stopped.');
+                return;
+              }
+
+              setTask(previous => ({
+                ...previous,
+                recurrence: previous?.recurrence
+                  ? { ...previous.recurrence, isActive: false }
+                  : previous?.recurrence,
+              }));
+
+              Alert.alert('Recurrence stopped', data.message || 'No further occurrences will be created.');
+            } catch (error) {
+              Alert.alert('Error', 'Recurrence could not be stopped. Check your connection.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const resumeRecurrence = async () => {
+    if (!recurrenceSeriesId) return;
+
+    const token = await getToken();
+    if (!token) return;
+
+    try {
+      const response = await fetch(`${BASE_URL}/Task/recurrence/${recurrenceSeriesId}/resume`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      });
+
+      const data = await getResponseData(response);
+
+      if (!response.ok || !data?.success) {
+        Alert.alert('Error', data?.message || 'Recurrence could not be resumed.');
+        return;
+      }
+
+      setTask(previous => ({
+        ...previous,
+        recurrence: previous?.recurrence
+          ? { ...previous.recurrence, isActive: true }
+          : previous?.recurrence,
+      }));
+
+      Alert.alert('Recurrence resumed', data.message || 'The schedule is active again.');
+    } catch (error) {
+      Alert.alert('Error', 'Recurrence could not be resumed. Check your connection.');
+    }
+  };
 
   const rawIsTimeBased = task?.isTimeBased ?? task?.IsTimeBased;
   const flagSaysTimeBased =
@@ -904,6 +1021,108 @@ const TaskOverviewScreen = ({ navigation, route }) => {
             ) : null}
           </View>
         </View>
+
+        {/* RECURRENCE CARD — only for tasks that belong to a series */}
+        {recurrenceSeriesId ? (
+          <View style={[styles.card, styles.recurrenceCard, { backgroundColor: cardBg }]}>
+            <View style={styles.recurrenceHeader}>
+              <View style={styles.recurrenceHeaderLeft}>
+                <Icon
+                  name={recurrenceIsActive ? 'repeat' : 'pause-circle-outline'}
+                  size={16}
+                  color={recurrenceIsActive ? '#7C3AED' : '#B45309'}
+                />
+                <Text style={[styles.recurrenceTitle, { color: textColor }]}>
+                  {recurrenceIsActive ? 'RECURRING TASK' : 'RECURRENCE STOPPED'}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.recurrenceChip,
+                  recurrenceIsActive ? styles.recurrenceChipOn : styles.recurrenceChipOff,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.recurrenceChipText,
+                    { color: recurrenceIsActive ? '#5B21B6' : '#B45309' },
+                  ]}
+                >
+                  {recurrenceIsActive ? 'ACTIVE' : 'STOPPED'}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={[styles.recurrenceRule, { color: textColor }]}>
+              {recurrenceText || 'Repeats on a schedule'}
+            </Text>
+
+            {recurrence?.nextOccurrenceDate ? (
+              <View style={styles.recurrenceMetaRow}>
+                <Icon name="calendar-outline" size={13} color="#7C3AED" />
+                <Text style={[styles.recurrenceMeta, { color: textColor }]}>
+                  Next: {formatDate(recurrence.nextOccurrenceDate)}
+                </Text>
+              </View>
+            ) : null}
+
+            {recurrence?.startDate ? (
+              <View style={styles.recurrenceMetaRow}>
+                <Icon name="play-circle-outline" size={13} color="#7C3AED" />
+                <Text style={[styles.recurrenceMeta, { color: textColor }]}>
+                  Started: {formatDate(recurrence.startDate)}
+                </Text>
+              </View>
+            ) : null}
+
+            {canManageRecurrence && !completed ? (
+              <View style={styles.recurrenceActions}>
+                <TouchableOpacity
+                  style={[styles.recurrenceBtn, { borderColor: '#C4B5FD' }]}
+                  onPress={openRecurrenceEditor}
+                  activeOpacity={0.8}
+                >
+                  <Icon name="create-outline" size={16} color="#6D28D9" />
+                  <Text style={[styles.recurrenceBtnText, { color: '#6D28D9' }]}>EDIT RECURRENCE</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.recurrenceBtn, { borderColor: recurrenceIsActive ? '#FCA5A5' : '#86EFAC' }]}
+                  onPress={recurrenceIsActive ? stopRecurrence : resumeRecurrence}
+                  activeOpacity={0.8}
+                >
+                  <Icon
+                    name={recurrenceIsActive ? 'pause-circle-outline' : 'play-circle-outline'}
+                    size={16}
+                    color={recurrenceIsActive ? '#B91C1C' : '#047857'}
+                  />
+                  <Text
+                    style={[
+                      styles.recurrenceBtnText,
+                      { color: recurrenceIsActive ? '#B91C1C' : '#047857' },
+                    ]}
+                  >
+                    {recurrenceIsActive ? 'STOP RECURRENCE' : 'RESUME RECURRENCE'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            {canManageRecurrence && completed ? (
+              <TouchableOpacity
+                style={[styles.recurrenceBtn, { borderColor: '#C4B5FD', marginTop: 12 }]}
+                onPress={openRecurrenceEditor}
+                activeOpacity={0.8}
+              >
+                <Icon name="create-outline" size={16} color="#6D28D9" />
+                <Text style={[styles.recurrenceBtnText, { color: '#6D28D9' }]}>
+                  MANAGE RECURRENCE
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
 
         {/* PLACE CARD — everything a Location Based task is about */}
         {hasPlace ? (
@@ -1804,6 +2023,92 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 10,
     fontWeight: '600',
+    letterSpacing: 0.3,
+  },
+
+  // RECURRENCE CARD
+  recurrenceCard: {
+    marginTop: 12,
+  },
+
+  recurrenceHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+
+  recurrenceHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+
+  recurrenceTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+
+  recurrenceChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+
+  recurrenceChipOn: {
+    backgroundColor: '#EDE9FE',
+  },
+
+  recurrenceChipOff: {
+    backgroundColor: '#FEF3C7',
+  },
+
+  recurrenceChipText: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+
+  recurrenceRule: {
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 10,
+  },
+
+  recurrenceMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 5,
+  },
+
+  recurrenceMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  recurrenceActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+
+  recurrenceBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+  },
+
+  recurrenceBtnText: {
+    fontSize: 10,
+    fontWeight: '800',
     letterSpacing: 0.3,
   },
 });

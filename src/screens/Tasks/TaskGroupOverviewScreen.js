@@ -20,6 +20,7 @@ import Icon from '@react-native-vector-icons/ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BASE_URL } from '../../config/api';
+import { describeRecurrence } from '../../utils/recurrence';
 import { useTheme } from '../../context/ThemeContext';
 import { useCurrentLocation } from '../../context/LocationContext';
 import { buildOsmMapHtml } from '../../services/osmMap';
@@ -484,6 +485,41 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
   const busy = action !== '';
 
   // -------------------------------------------------------------------
+  // Recurring group task — the detail API carries `recurrence` for tasks
+  // that belong to a series, and the series keeps the same GroupId.
+  // -------------------------------------------------------------------
+  const recurrence = task?.recurrence || null;
+  const recurrenceSeriesId = recurrence?.seriesId ?? task?.recurrenceSeriesId ?? null;
+  const recurrenceIsActive = recurrence ? recurrence.isActive !== false : false;
+  const recurrenceText = recurrence
+    ? describeRecurrence(
+        {
+          recurrenceType: recurrence.recurrenceType,
+          daysOfWeek: recurrence.daysOfWeek,
+          dayOfMonth: recurrence.dayOfMonth,
+          description: recurrence.description,
+          isActive: true,
+        },
+        { includeStopped: false },
+      )
+    : '';
+  // Group members may manage a group series; the API is the final authority.
+  const canManageRecurrence =
+    Boolean(recurrenceSeriesId) &&
+    (task?.groupId != null ||
+      (recurrence?.createdBy != null &&
+        currentUserId != null &&
+        String(recurrence.createdBy) === String(currentUserId)));
+
+  const openRecurrenceEditor = () => {
+    if (!recurrenceSeriesId) return;
+    navigation.navigate('EditRecurrenceScreen', {
+      seriesId: recurrenceSeriesId,
+      task: { id: task?.id, title: task?.title },
+    });
+  };
+
+  // -------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------
   return (
@@ -683,6 +719,49 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
             </Text>
           </View>
         )}
+
+        {/* ---------- Recurrence (group series) ---------- */}
+        {recurrenceSeriesId ? (
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <SectionTitle
+              icon={recurrenceIsActive ? 'repeat' : 'pause-circle-outline'}
+              title="Recurrence"
+              colors={colors}
+              right={
+                <Chip
+                  icon={recurrenceIsActive ? 'repeat' : 'pause-circle-outline'}
+                  label={recurrenceIsActive ? 'REPEATS' : 'STOPPED'}
+                  bg={recurrenceIsActive ? colors.primarySoft : colors.warningSoft}
+                  fg={recurrenceIsActive ? colors.primary : colors.warning}
+                />
+              }
+            />
+
+            <Text style={[styles.infoValue, { color: colors.text }]}>
+              {recurrenceText || 'Repeats on a schedule'}
+            </Text>
+
+            {recurrence?.nextOccurrenceDate ? (
+              <Text style={[styles.infoLabel, { color: colors.muted, marginTop: 6 }]}>
+                Next occurrence: {recurrence.nextOccurrenceDate}
+              </Text>
+            ) : null}
+
+            {canManageRecurrence ? (
+              <TouchableOpacity
+                testID="group-task-recurrence"
+                style={[styles.actionSecondary, { borderColor: colors.border, marginTop: 12 }]}
+                onPress={openRecurrenceEditor}
+                activeOpacity={0.85}
+              >
+                <Icon name="repeat" size={17} color={colors.primary} />
+                <Text style={[styles.actionSecondaryText, { color: colors.text }]}>
+                  MANAGE RECURRENCE
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
 
         {/* ---------- Location (THE FIX) ---------- */}
         {hasPlace ? (

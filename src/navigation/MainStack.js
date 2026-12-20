@@ -12,6 +12,7 @@ import EditTaskTimeBased from '../screens/Managment/EditTaskTimeBased';
 import EditTaskNonTimeBased from '../screens/Managment/EditTaskNonTimeBased';
 import AddTaskLocationBased from '../screens/Managment/AddTaskLocationBased';
 import EditTaskLocationBased from '../screens/Managment/EditTaskLocationBased';
+import EditRecurrenceScreen from '../screens/Managment/EditRecurrenceScreen';
 import LocationPickerScreen from '../screens/Managment/LocationPickerScreen';
 import TaskOverviewScreen from '../screens/Tasks/TaskOverviewScreen';
 import ClashTaskScreen from '../screens/Tasks/ClashTaskScreen';
@@ -127,6 +128,11 @@ const MainStack = () => {
       <Stack.Screen
         name="EditTaskLocationBased"
         component={EditTaskLocationBased}
+      />
+
+      <Stack.Screen
+        name="EditRecurrenceScreen"
+        component={EditRecurrenceScreen}
       />
 
       <Stack.Screen

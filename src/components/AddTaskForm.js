@@ -11,9 +11,11 @@ import { apiClient } from '../utils/apiClient';
 import { createTaskPayload, initialRecipientKey } from '../utils/taskRecipients';
 import { dateOnlyString } from '../utils/taskDates';
 import { refreshSelfTaskReminders } from '../utils/reminderScheduler';
+import { defaultRecurrence, recurrenceIsValid } from '../utils/recurrence';
 import { DEFAULT_GEOFENCE_RADIUS_METERS, taskCoordinates } from '../services/location';
 import { takePickedLocation } from '../services/locationPicker';
 import LocationCard from './LocationCard';
+import RecurrencePicker from './RecurrencePicker';
 import TaskRecipientDropdown from './TaskRecipientDropdown';
 
 const MODES = [
@@ -41,6 +43,9 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   const [geofence, setGeofence] = useState(() => draft?.geofence || ({ latitude: null, longitude: null,
     geofenceRadiusMeters: DEFAULT_GEOFENCE_RADIUS_METERS, geofenceEnabled: true }));
   const [mentionedUserIds, setMentionedUserIds] = useState(draft?.mentionedUserIds || []);
+  // Recurrence defaults to "does not repeat", so an existing task creation
+  // flow produces exactly the same request it always did.
+  const [recurrence, setRecurrence] = useState(() => draft?.recurrence || defaultRecurrence(initialDate(draft?.date)));
   const [isGroupArrival, setIsGroupArrival] = useState(draft?.isGroupArrival || false);
   const [requiredMemberIds, setRequiredMemberIds] = useState(draft?.requiredMemberIds || []);
   const [destinationName, setDestinationName] = useState(draft?.destinationName || '');
@@ -115,6 +120,7 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       recipientKey: recipients.selectedKey, geofence, mentionedUserIds,
       isGroupArrival: next.key === 'location' && isGroupArrival,
       requiredMemberIds: next.key === 'location' ? requiredMemberIds : [], destinationName, destinationAddress,
+      recurrence,
       locationSchedule: mode === 'location' ? locationSchedule : mode } });
   };
   const changeDate = (event, value) => {
@@ -130,26 +136,34 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   const groupReady = !groupId || (!membersLoading && !membersError && membersGroupId === groupId);
   const placeReady = mode !== 'location' || (!!taskCoordinates(geofence) && !!locationSchedule);
   const supportedArrivalRadius = [100, 200, 500].includes(Number(geofence?.geofenceRadiusMeters));
+  // A group-arrival task is a single physical event and cannot repeat, so the
+  // recurrence block is hidden (and forced off) for it.
+  const recurrenceEnabled = !isGroupArrival && recurrenceIsValid(recurrence);
   const canSubmit = !locked && recipients.ready && groupReady && placeReady && !!title.trim() && !!description.trim() &&
+    recurrenceEnabled &&
     (!isGroupArrival || (mode === 'location' && selected?.type === 'group' && supportedArrivalRadius && requiredMemberIds.length > 0));
   const submit = async () => {
     // A ref closes the rapid-double-tap window before React updates disabled state.
     if (busy.current || submitted) return;
-    if (!canSubmit) { Alert.alert('Complete the form', 'Enter the task details and choose an available recipient and schedule.'); return; }
+    if (!canSubmit) { Alert.alert('Complete the form', 'Enter the task details, choose an available recipient and schedule, and finish the repeat options.'); return; }
     busy.current = true;
     setSaving(true);
     try {
       const payload = createTaskPayload({ mode, locationSchedule, title, description, date,
         recipient: selected, geofence, mentionedUserIds, isGroupArrival,
-        requiredMemberIds, destinationName: destinationName || title, destinationAddress });
+        requiredMemberIds, destinationName: destinationName || title, destinationAddress,
+        recurrence: isGroupArrival ? { type: 'none' } : recurrence });
       const result = await apiClient('/Managment/task', { method: 'POST', body: JSON.stringify(payload) });
       if (!result?.success || !result?.data?.id) throw new Error('The server did not confirm task creation.');
       setSubmitted(true);
       refreshSelfTaskReminders();
-      const message = isGroupArrival ? 'Arrival task created. Required members can open the Arrivals screen and share their location while travelling.'
+      const repeatNote = payload.recurrenceType
+        ? ' The next one will be created automatically when you complete this one.'
+        : '';
+      const message = (isGroupArrival ? 'Arrival task created. Required members can open the Arrivals screen and share their location while travelling.'
         : selected.type === 'contact' ? `Task assigned to ${selected.name}. It will appear in their personal dashboard.`
         : selected.type === 'group' ? `Task added to ${selected.name}. Group members can pick it.`
-          : 'Your personal task has been created.';
+          : 'Your personal task has been created.') + repeatNote;
       Alert.alert('Task created', message, [{ text: 'OK', onPress: () => {
         if (navigation.canGoBack()) navigation.goBack(); else navigation.navigate('HomeDashboard');
       } }]);
@@ -231,6 +245,10 @@ const AddTaskForm = ({ navigation, route, mode }) => {
                 <Text style={[styles.retry, { color: primary }]}>Done</Text></TouchableOpacity> : null}
             </View> : null}
           </View>
+          {!isGroupArrival ? <View style={[styles.recurrenceBlock, { borderColor: border }]}
+            pointerEvents={locked ? 'none' : 'auto'}>
+            <RecurrencePicker value={recurrence} onChange={setRecurrence} date={date} disabled={locked} />
+          </View> : null}
           {mode === 'location' ? <View pointerEvents={locked ? 'none' : 'auto'}>
             <LocationCard value={geofence} onChange={patch => setGeofence(current => ({ ...current, ...patch }))} navigation={navigation} arrivalMode={isGroupArrival} />
           </View> : null}
@@ -317,6 +335,7 @@ const styles = StyleSheet.create({
   dateField: { minHeight: 48, borderWidth: 1, borderRadius: 11, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 13, marginBottom: 16 }, dateText: { fontSize: 14 },
   done: { alignSelf: 'flex-end' }, retry: { fontWeight: '700', paddingVertical: 10 }, helper: { fontSize: 12, lineHeight: 19, marginBottom: 10 },
   member: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11 }, memberName: { fontSize: 14, flex: 1 }, error: { color: '#DC2626', fontSize: 12, lineHeight: 18 },
+  recurrenceBlock: { borderTopWidth: 1, paddingTop: 16, marginBottom: 4 },
   submit: { minHeight: 54, borderRadius: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 9 },
   submitText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
 });

@@ -1241,6 +1241,38 @@ const HomeDashboard = ({ navigation }) => {
                     </View>
                   )}
 
+                  {/* Recurring task — additive badge, reuses the existing
+                      badge styles so the card layout is untouched. */}
+                  {task.isRecurring && (
+                    <View
+                      style={[
+                        styles.forwardedBadgeRow,
+                        {
+                          backgroundColor: isDark
+                            ? '#2E1065'
+                            : '#EDE9FE',
+                        },
+                      ]}
+                    >
+                      <Icon
+                        name="repeat"
+                        size={12}
+                        color={isDark ? '#C4B5FD' : '#6D28D9'}
+                      />
+                      <Text
+                        style={[
+                          styles.forwardedBadge,
+                          { color: isDark ? '#C4B5FD' : '#5B21B6' },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {`Repeats ${String(
+                          task.recurrenceType || 'task'
+                        ).toLowerCase()}`}
+                      </Text>
+                    </View>
+                  )}
+
                   {task.hasForwards && (
                     <View
                       style={[
