@@ -24,6 +24,7 @@ import { useCurrentLocation } from '../../context/LocationContext';
 import { buildOsmMapHtml } from '../../services/osmMap';
 import { describeRecurrence } from '../../utils/recurrence';
 import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
+import TaskCommentsCard from '../../components/TaskCommentsCard';
 import {
   distanceToTask,
   formatCoordinates,
@@ -1130,6 +1131,10 @@ const TaskOverviewScreen = ({ navigation, route }) => {
             download or delete; the API enforces it and the card simply
             renders what it is given. */}
         <TaskAttachmentsCard taskId={task?.id} />
+
+        {/* COMMENTS — private discussion on personal tasks (owner only;
+            the API enforces it and the card hides itself on a 403). */}
+        <TaskCommentsCard taskId={task?.id} />
 
         {/* PLACE CARD — everything a Location Based task is about */}
         {hasPlace ? (

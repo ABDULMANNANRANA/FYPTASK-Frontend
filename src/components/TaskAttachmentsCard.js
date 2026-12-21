@@ -195,6 +195,11 @@ const TaskAttachmentsCard = ({ taskId }) => {
   }, [taskId, uploadingName, load, handleSessionExpired]);
 
   // ---------------- view / download ----------------
+  // One code path for every viewer. The server enforces who may read the
+  // bytes (/download and /view both answer 403 for anyone who is neither the
+  // task owner nor a live group member), so the app never has to decide.
+  // Every row gets a Download button — only the delete button is limited to
+  // the original uploader via `canDelete`.
   const handleOpen = useCallback(
     async attachment => {
       if (busyId) {
@@ -204,7 +209,9 @@ const TaskAttachmentsCard = ({ taskId }) => {
       setBusyId(attachment.id);
 
       try {
-        const path = await downloadAttachmentToCache(attachment);
+        const saved = await downloadAttachmentToCache(attachment);
+        const path = typeof saved === 'string' ? saved : saved?.path;
+
         await openLocalFile(path, attachment.contentType);
       } catch (openError) {
         if (openError?.isSessionExpired) {
@@ -417,23 +424,34 @@ const TaskAttachmentsCard = ({ taskId }) => {
 
             {/* actions */}
             <View style={styles.actions}>
+              {/* Everyone who may see this row may also open/download it.
+                  Images get a preview (eye) button first; PDFs open straight
+                  into the device viewer. The download button below is always
+                  present, so a group member sees the same controls as the
+                  creator — only Delete is limited to the uploader. */}
+              {canPreviewImage ? (
+                <TouchableOpacity
+                  style={[styles.actionBtn, { backgroundColor: colors.primarySoft }]}
+                  onPress={() => setPreview(attachment)}
+                  disabled={isBusy}
+                  activeOpacity={0.8}
+                  accessibilityLabel="Preview image"
+                >
+                  <Icon name="eye-outline" size={17} color={colors.primary} />
+                </TouchableOpacity>
+              ) : null}
+
               <TouchableOpacity
                 style={[styles.actionBtn, { backgroundColor: colors.primarySoft }]}
-                onPress={() =>
-                  canPreviewImage ? setPreview(attachment) : handleOpen(attachment)
-                }
+                onPress={() => handleOpen(attachment)}
                 disabled={isBusy}
                 activeOpacity={0.8}
-                accessibilityLabel={canPreviewImage ? 'Preview image' : 'Open file'}
+                accessibilityLabel="Download attachment"
               >
                 {isBusy ? (
                   <ActivityIndicator size="small" color={colors.primary} />
                 ) : (
-                  <Icon
-                    name={canPreviewImage ? 'eye-outline' : 'download-outline'}
-                    size={17}
-                    color={colors.primary}
-                  />
+                  <Icon name="download-outline" size={17} color={colors.primary} />
                 )}
               </TouchableOpacity>
 

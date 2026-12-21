@@ -25,6 +25,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useCurrentLocation } from '../../context/LocationContext';
 import { buildOsmMapHtml } from '../../services/osmMap';
 import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
+import TaskCommentsCard from '../../components/TaskCommentsCard';
 import {
   distanceToTask,
   formatCoordinates,
@@ -890,6 +891,15 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
             The API re-checks membership on every call, so a member who
             has left the group loses access immediately. */}
         <TaskAttachmentsCard taskId={task?.id} />
+
+        {/* ---------- Comments / Discussion ----------
+            Shared with Personal Tasks. Every live member of this task's
+            group (and its creators) can read and post; only the author
+            sees Edit/Delete on their own comment. The API re-checks
+            membership on every call, so a member who has left the
+            group loses access immediately. New comments notify the
+            other members (existing Notifications inbox). */}
+        <TaskCommentsCard taskId={task?.id} />
 
         {/* ---------- Description ---------- */}
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>

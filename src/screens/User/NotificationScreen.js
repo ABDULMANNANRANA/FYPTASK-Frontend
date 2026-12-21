@@ -80,6 +80,7 @@ const kindOf = rawType => {
   // group rule swallows it. It must also be matched before 'done', since
   // the message body talks about finished arrivals.
   if (type.includes('arriv')) return 'arrival';
+  if (type.includes('comment')) return 'comment';
   if (type.includes('mention')) return 'mention';
   if (type.includes('forward')) return 'forward';
   if (type.includes('pick')) return 'picked';
@@ -101,6 +102,7 @@ const TYPE_META = {
   picked: { label: 'TASK PICKED', icon: 'hand-left', color: '#0D9488' },
   ignored: { label: 'TASK IGNORED', icon: 'close-circle', color: '#DC2626' },
   mention: { label: 'MENTION', icon: 'at', color: '#0891B2' },
+  comment: { label: 'TASK COMMENT', icon: 'chatbubbles-outline', color: '#0284C7' },
   forward: { label: 'FORWARDED TO YOU', icon: 'arrow-redo', color: '#EA580C' },
   updated: { label: 'TASK UPDATED', icon: 'create', color: '#7C3AED' },
   group: { label: 'GROUP', icon: 'people', color: '#9333EA' },
