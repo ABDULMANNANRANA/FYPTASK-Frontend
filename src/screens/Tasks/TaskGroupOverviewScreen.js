@@ -24,6 +24,7 @@ import { describeRecurrence } from '../../utils/recurrence';
 import { useTheme } from '../../context/ThemeContext';
 import { useCurrentLocation } from '../../context/LocationContext';
 import { buildOsmMapHtml } from '../../services/osmMap';
+import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
 import {
   distanceToTask,
   formatCoordinates,
@@ -881,6 +882,14 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
             </Text>
           </View>
         ) : null}
+
+        {/* ---------- Attachments ----------
+            Shared with Personal Tasks. Every live member of this task's
+            group (and the group creator) can list, upload, view and
+            download; only the uploader sees Delete on their own file.
+            The API re-checks membership on every call, so a member who
+            has left the group loses access immediately. */}
+        <TaskAttachmentsCard taskId={task?.id} />
 
         {/* ---------- Description ---------- */}
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
