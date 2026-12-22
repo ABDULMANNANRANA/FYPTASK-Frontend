@@ -25,7 +25,8 @@ import { useTheme } from '../../context/ThemeContext';
 import { useCurrentLocation } from '../../context/LocationContext';
 import { buildOsmMapHtml } from '../../services/osmMap';
 import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
-import TaskCommentsCard from '../../components/TaskCommentsCard';
+import TaskDependenciesCard from '../../components/TaskDependenciesCard';
+import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
 import {
   distanceToTask,
   formatCoordinates,
@@ -381,10 +382,20 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
         }
 
         if (!response.ok || data?.success === false) {
-          throw new Error(data?.message || 'Request failed. Please try again.');
+          const failure = new Error(data?.message || 'Request failed. Please try again.');
+          failure.status = response.status;
+          failure.data = data;
+          throw failure;
         }
         return data;
       } catch (error) {
+        // Task 4 — completing a blocked task gets the blocked
+        // dialog (with the incomplete prerequisites), not a
+        // generic error. Other failures keep today's behaviour.
+        if (error?.status === 409 && error?.data?.isBlocked) {
+          showBlockedAlert(error.data);
+          return null;
+        }
         Alert.alert('Error', error?.message || 'Unable to connect to the server.');
         return null;
       } finally {
@@ -450,6 +461,12 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
   };
 
   const MarkAsDone = async () => {
+    // Task 4 — blocked tasks cannot be completed yet; explain
+    // first (the server also enforces this with a 409).
+    if (isTaskBlocked(task)) {
+      showBlockedAlert(task);
+      return;
+    }
     const data = await callAction('done', `${BASE_URL}/Task/${task.id}/done`, 'POST');
     if (!data) return;
     setTask(prev => ({ ...prev, status: 'Done', isCompleted: true }));
@@ -891,15 +908,7 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
             The API re-checks membership on every call, so a member who
             has left the group loses access immediately. */}
         <TaskAttachmentsCard taskId={task?.id} />
-
-        {/* ---------- Comments / Discussion ----------
-            Shared with Personal Tasks. Every live member of this task's
-            group (and its creators) can read and post; only the author
-            sees Edit/Delete on their own comment. The API re-checks
-            membership on every call, so a member who has left the
-            group loses access immediately. New comments notify the
-            other members (existing Notifications inbox). */}
-        <TaskCommentsCard taskId={task?.id} />
+        <TaskDependenciesCard taskId={task?.id} task={task} groupId={task?.groupId} />
 
         {/* ---------- Description ---------- */}
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>

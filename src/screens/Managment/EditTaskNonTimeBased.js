@@ -18,6 +18,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BASE_URL } from '../../config/api';
 import { useTheme } from '../../context/ThemeContext';
+import TaskDependenciesCard from '../../components/TaskDependenciesCard';
 
 const { width } = Dimensions.get('window');
 
@@ -505,6 +506,9 @@ const EditTaskNonTimeBased = ({ navigation, route }) => {
             onChange={onChangeDate}
           />
         )}
+
+        {/* Task 4 — dependencies (same shared card as the task screens) */}
+        <TaskDependenciesCard taskId={task?.id} task={task} groupId={task?.groupId} />
 
         {/* ACTION BUTTONS */}
         <View style={styles.btnRow}>

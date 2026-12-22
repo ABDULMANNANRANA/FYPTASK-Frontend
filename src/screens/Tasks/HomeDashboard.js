@@ -17,6 +17,8 @@ import { useTheme } from '../../context/ThemeContext';
 import { useFocusEffect } from '@react-navigation/native';
 import { BASE_URL } from '../../config/api';
 import { startSelfTaskReminders } from '../../utils/reminderScheduler';
+import { BlockedTaskBadge } from '../../components/TaskDependenciesCard';
+import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
 
 const goToLogin = navigation => {
   navigation.reset({
@@ -440,6 +442,13 @@ const HomeDashboard = ({ navigation }) => {
   }, [tasks, navigation]);
 
   const handleMarkDone = async task => {
+    // Task 4 — a blocked task cannot be completed until every
+    // prerequisite is Done (the server enforces this with a 409).
+    if (isTaskBlocked(task)) {
+      showBlockedAlert(task);
+      return;
+    }
+
     try {
       const token = await getToken();
 
@@ -477,6 +486,17 @@ const HomeDashboard = ({ navigation }) => {
             },
           ]
         );
+        return;
+      }
+
+      // Task 4 — prerequisites are incomplete on the server:
+      // explain the block and refresh so badges stay accurate.
+      if (response.status === 409 && data?.isBlocked) {
+        showBlockedAlert({
+          blockedReason: data.blockedReason,
+          incompleteDependencies: data.incompleteDependencies,
+        });
+        fetchTasks();
         return;
       }
 
@@ -1272,6 +1292,10 @@ const HomeDashboard = ({ navigation }) => {
                       </Text>
                     </View>
                   )}
+
+                  {/* Task 4 — calculated blocked state (the task's
+                      stored status is shown unchanged above). */}
+                  <BlockedTaskBadge task={task} />
 
                   {task.hasForwards && (
                     <View

@@ -14,6 +14,7 @@ import { refreshSelfTaskReminders } from '../utils/reminderScheduler';
 import { defaultRecurrence, recurrenceIsValid } from '../utils/recurrence';
 import { DEFAULT_GEOFENCE_RADIUS_METERS, taskCoordinates } from '../services/location';
 import { takePickedLocation } from '../services/locationPicker';
+import { addTaskDependencies, getDependencyCandidates } from '../services/taskDependencies';
 import LocationCard from './LocationCard';
 import RecurrencePicker from './RecurrencePicker';
 import TaskRecipientDropdown from './TaskRecipientDropdown';
@@ -55,6 +56,23 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState('');
   const [membersRevision, setMembersRevision] = useState(0);
+  // Task 4 — prerequisite task ids chosen in the picker below.
+  // Restored from a navigation draft, and keyed by scope so
+  // switching personal/group resets the selection.
+  const [selectedDependencyIds, setSelectedDependencyIds] = useState(() =>
+    (draft?.dependsOnTaskIds || []).map(Number),
+  );
+  const [dependencyCandidates, setDependencyCandidates] = useState([]);
+  const [dependencyCandidatesLoading, setDependencyCandidatesLoading] = useState(false);
+  const [dependencyCandidatesError, setDependencyCandidatesError] = useState('');
+  const dependenciesScopeKey = `${mode}:${groupId || 0}`;
+  const [dependenciesScope, setDependenciesScope] = useState(dependenciesScopeKey);
+  if (dependenciesScope !== dependenciesScopeKey) {
+    setDependenciesScope(dependenciesScopeKey);
+    setSelectedDependencyIds([]);
+    setDependencyCandidates([]);
+    setDependencyCandidatesError('');
+  }
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const busy = useRef(false);
@@ -101,6 +119,42 @@ const AddTaskForm = ({ navigation, route, mode }) => {
     return () => { active = false; controller.abort(); };
   }, [groupId, recipients.currentUserId, membersRevision]);
 
+  // Task 4 — eligible prerequisites: the caller's own personal
+  // tasks, or this group's tasks (the API enforces the scope).
+  useEffect(() => {
+    if (mode === 'group' && !groupId) {
+      setDependencyCandidates([]);
+      return;
+    }
+    let cancelled = false;
+    setDependencyCandidatesLoading(true);
+    setDependencyCandidatesError('');
+    getDependencyCandidates({ groupId: mode === 'group' ? groupId : null })
+      .then(response => {
+        if (cancelled) return;
+        if (!response?.success || !Array.isArray(response?.data)) {
+          throw new Error(response?.message || 'Could not load tasks for dependencies.');
+        }
+        setDependencyCandidates(response.data);
+      })
+      .catch(nextError => {
+        if (!cancelled) setDependencyCandidatesError(nextError.message || 'Could not load tasks.');
+      })
+      .finally(() => {
+        if (!cancelled) setDependencyCandidatesLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [mode, groupId]);
+
+  const toggleDependency = id => {
+    const numericId = Number(id);
+    setSelectedDependencyIds(current =>
+      current.includes(numericId)
+        ? current.filter(value => value !== numericId)
+        : [...current, numericId],
+    );
+  };
+
   const chooseRecipient = key => {
     if (key === recipients.selectedKey) return;
     setIsGroupArrival(false);
@@ -120,7 +174,7 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       recipientKey: recipients.selectedKey, geofence, mentionedUserIds,
       isGroupArrival: next.key === 'location' && isGroupArrival,
       requiredMemberIds: next.key === 'location' ? requiredMemberIds : [], destinationName, destinationAddress,
-      recurrence,
+      recurrence, dependsOnTaskIds: selectedDependencyIds,
       locationSchedule: mode === 'location' ? locationSchedule : mode } });
   };
   const changeDate = (event, value) => {
@@ -156,6 +210,18 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       const result = await apiClient('/Managment/task', { method: 'POST', body: JSON.stringify(payload) });
       if (!result?.success || !result?.data?.id) throw new Error('The server did not confirm task creation.');
       setSubmitted(true);
+      // Task 4 — link the chosen prerequisites to the new task.
+      // The task itself already exists, so a linking failure is
+      // reported separately (its dependencies can be added from
+      // the task screen) instead of failing the creation.
+      if (selectedDependencyIds.length > 0) {
+        try {
+          await addTaskDependencies(result.data.id, selectedDependencyIds);
+        } catch (linkFailure) {
+          Alert.alert('Task created, dependencies not linked',
+            `Your task was created, but its prerequisites could not be linked: ${linkFailure.message || 'please add them from the task screen.'}`);
+        }
+      }
       refreshSelfTaskReminders();
       const repeatNote = payload.recurrenceType
         ? ' The next one will be created automatically when you complete this one.'
@@ -311,6 +377,22 @@ const AddTaskForm = ({ navigation, route, mode }) => {
               <Text style={[styles.memberName, { color: text }]}>{member.name || member.firstName || 'Group member'}</Text>
             </TouchableOpacity>)}
           </View> : null}
+          <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
+            <Text style={[styles.label, { color: text }]}>Task Dependencies</Text>
+            <Text style={[styles.helper, { color: muted }]}>This task depends on completing the following tasks first. It stays blocked until every prerequisite is done.</Text>
+            {dependencyCandidatesLoading ? <ActivityIndicator color={primary} /> : null}
+            {dependencyCandidatesError ? <Text style={styles.error}>{dependencyCandidatesError}</Text> : null}
+            {!dependencyCandidatesLoading && !dependencyCandidatesError && dependencyCandidates.length === 0
+              ? <Text style={[styles.helper, { color: muted }]}>No other tasks yet. Create the prerequisite task first, then link it here.</Text> : null}
+            {dependencyCandidates.map(candidate => { const id = Number(candidate.id); const checked = selectedDependencyIds.includes(id); return <TouchableOpacity key={`dep-${id}`} disabled={locked}
+              onPress={() => toggleDependency(id)} style={styles.member} accessibilityRole="checkbox" accessibilityState={{ checked }}>
+              <Icon name={checked ? 'checkbox' : 'square-outline'} size={22} color={primary} />
+              <Text style={[styles.memberName, { color: text }]}>{candidate.title}</Text>
+              <Text style={[styles.depStatus, { color: muted }]}>{candidate.status}</Text>
+            </TouchableOpacity>; })}
+            {selectedDependencyIds.length > 0 ? <Text style={[styles.helper, { color: '#B45309' }]}>
+              {selectedDependencyIds.length} prerequisite{selectedDependencyIds.length === 1 ? '' : 's'} selected — this task will be blocked until they are complete.</Text> : null}
+          </View>
           <TouchableOpacity testID="create-task" accessibilityRole="button" accessibilityState={{ disabled: !canSubmit, busy: saving }}
             disabled={!canSubmit} onPress={submit} style={[styles.submit, { backgroundColor: canSubmit ? primary : (isDark ? '#475569' : '#94A3B8') }]}>
             {saving ? <ActivityIndicator color="#FFFFFF" /> : <Icon name="add-circle-outline" color="#FFFFFF" size={22} />}
@@ -336,6 +418,7 @@ const styles = StyleSheet.create({
   done: { alignSelf: 'flex-end' }, retry: { fontWeight: '700', paddingVertical: 10 }, helper: { fontSize: 12, lineHeight: 19, marginBottom: 10 },
   member: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11 }, memberName: { fontSize: 14, flex: 1 }, error: { color: '#DC2626', fontSize: 12, lineHeight: 18 },
   recurrenceBlock: { borderTopWidth: 1, paddingTop: 16, marginBottom: 4 },
+  depStatus: { fontSize: 12, fontWeight: '600' },
   submit: { minHeight: 54, borderRadius: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 9 },
   submitText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
 });

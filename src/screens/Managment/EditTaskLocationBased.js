@@ -17,6 +17,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../context/ThemeContext';
 import { putJson } from '../../services/locationApi';
 import LocationCard from '../../components/LocationCard';
+import TaskDependenciesCard from '../../components/TaskDependenciesCard';
 import { takePickedLocation } from '../../services/locationPicker';
 import { DEFAULT_GEOFENCE_RADIUS_METERS } from '../../services/location';
 
@@ -345,6 +346,9 @@ const EditTaskLocationBased = ({ navigation, route }) => {
           onChange={setGeofence}
           navigation={navigation}
         />
+
+        {/* Task 4 — dependencies (same shared card as the task screens) */}
+        <TaskDependenciesCard taskId={task?.id} task={task} groupId={task?.groupId} />
 
         {/* ---------------------------------------------- SAVE BTNS */}
         <View style={styles.btnRow}>

@@ -44,6 +44,9 @@ const isActiveTask = task =>
   task.dueDate &&
   (isDateOnlyTask(task) || (task.isTimeBased && task.dueTime)) &&
   !task.isCompleted &&
+  // Task 4 — a blocked task cannot be completed yet, so due
+  // reminders stay quiet until its prerequisites are done.
+  !task.isBlocked &&
   !['done', 'completed', 'cancelled'].includes(
     String(task.status || '').toLowerCase(),
   );

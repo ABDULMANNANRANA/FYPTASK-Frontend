@@ -24,7 +24,8 @@ import { useCurrentLocation } from '../../context/LocationContext';
 import { buildOsmMapHtml } from '../../services/osmMap';
 import { describeRecurrence } from '../../utils/recurrence';
 import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
-import TaskCommentsCard from '../../components/TaskCommentsCard';
+import TaskDependenciesCard from '../../components/TaskDependenciesCard';
+import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
 import {
   distanceToTask,
   formatCoordinates,
@@ -524,6 +525,14 @@ const TaskOverviewScreen = ({ navigation, route }) => {
       return;
     }
 
+    // Task 4 — a blocked task cannot be completed until every
+    // prerequisite is Done. The server is the final authority;
+    // this just explains the block before any request is made.
+    if (isTaskBlocked(task)) {
+      showBlockedAlert(task);
+      return;
+    }
+
     if (!task?.id) {
       Alert.alert(
         'Error',
@@ -566,6 +575,16 @@ const TaskOverviewScreen = ({ navigation, route }) => {
           ]
         );
 
+        return;
+      }
+
+      // Task 4 — the task became (or already was) blocked on the
+      // server: show the blocked dialog instead of a generic error.
+      if (response.status === 409 && data?.isBlocked) {
+        showBlockedAlert({
+          blockedReason: data.blockedReason,
+          incompleteDependencies: data.incompleteDependencies,
+        });
         return;
       }
 
@@ -1131,10 +1150,7 @@ const TaskOverviewScreen = ({ navigation, route }) => {
             download or delete; the API enforces it and the card simply
             renders what it is given. */}
         <TaskAttachmentsCard taskId={task?.id} />
-
-        {/* COMMENTS — private discussion on personal tasks (owner only;
-            the API enforces it and the card hides itself on a 403). */}
-        <TaskCommentsCard taskId={task?.id} />
+        <TaskDependenciesCard taskId={task?.id} task={task} groupId={task?.groupId} />
 
         {/* PLACE CARD — everything a Location Based task is about */}
         {hasPlace ? (

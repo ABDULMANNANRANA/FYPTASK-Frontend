@@ -23,6 +23,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { useTheme } from "../../context/ThemeContext";
 import { BASE_URL } from "../../config/api";
+import { BlockedTaskBadge } from "../../components/TaskDependenciesCard";
+import { isTaskBlocked } from "../../services/taskDependencies";
 
 const { width } = Dimensions.get("window");
 
@@ -326,6 +328,25 @@ const GroupDashboard = ({ navigation, route }) => {
         task?.isGroupArrival ??
         task?.IsGroupArrival ??
         false,
+
+      // Task 4 — calculated blocked state (additive; the stored
+      // status above is never replaced by "Blocked").
+      isBlocked:
+        task?.isBlocked ??
+        task?.IsBlocked ??
+        false,
+
+      blockedReason:
+        task?.blockedReason ??
+        task?.BlockedReason ??
+        null,
+
+      incompleteDependencies:
+        Array.isArray(task?.incompleteDependencies)
+          ? task.incompleteDependencies
+          : Array.isArray(task?.IncompleteDependencies)
+          ? task.IncompleteDependencies
+          : [],
 
       // Recurring group task (carried by /Task/group/{id}/dashboard).
       isRecurring:
@@ -770,6 +791,12 @@ const GroupDashboard = ({ navigation, route }) => {
           task.status
         ).toLowerCase() !== "completed"
     );
+
+  // Task 4 — blocked tasks are a subset of the pending ones
+  // (their stored status stays Pending; "Blocked" is calculated).
+  const blockedTasks = tasks.filter(
+    (task) => isTaskBlocked(task)
+  );
 
   const visibleTasks =
     taskView === "completed" ? completedTasks : pendingTasks;
@@ -1272,6 +1299,42 @@ const GroupDashboard = ({ navigation, route }) => {
                 Completed
               </Text>
             </View>
+
+            <View
+              style={[
+                styles.statCard,
+                {
+                  backgroundColor:
+                    cardBg,
+                  borderColor:
+                    borderColor,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statNumber,
+                  {
+                    color:
+                      "#D97706",
+                  },
+                ]}
+              >
+                {blockedTasks.length}
+              </Text>
+
+              <Text
+                style={[
+                  styles.statLabel,
+                  {
+                    color:
+                      subTextColor,
+                  },
+                ]}
+              >
+                Blocked
+              </Text>
+            </View>
           </View>
 
           <View
@@ -1567,6 +1630,9 @@ const GroupDashboard = ({ navigation, route }) => {
                             }
                           </Text>
                         ) : null}
+
+                        {/* Task 4 — calculated blocked state */}
+                        <BlockedTaskBadge task={task} />
 
                         {task.assignedToName ? (
                           <Text
