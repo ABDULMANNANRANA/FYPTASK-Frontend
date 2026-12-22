@@ -773,6 +773,17 @@ const SettingScreen = ({ navigation }) => {
           }
         />
 
+        <SettingRow
+          colors={colors}
+          icon="document-text-outline"
+          label="Export Task Reports"
+          testID="settings-export-reports"
+          disabled={saving}
+          onPress={() =>
+            navigation.navigate('ExportReportsScreen')
+          }
+        />
+
         {section('Location')}
 
         <SettingRow

@@ -40,6 +40,7 @@ import NotificationScreen from '../screens/User/NotificationScreen';
 
 import SettingScreen from '../screens/User/SettingScreen';
 import ChangePasswordScreen from '../screens/User/ChangePasswordScreen';
+import ExportReportsScreen from '../screens/Tasks/ExportReportsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -230,6 +231,7 @@ const MainStack = () => {
           SETTINGS
       ========================== */}
       <Stack.Screen name="ChangePasswordScreen" component={ChangePasswordScreen} />
+      <Stack.Screen name="ExportReportsScreen" component={ExportReportsScreen} />
       <Stack.Screen
         name="SettingScreen"
         component={SettingScreen}
