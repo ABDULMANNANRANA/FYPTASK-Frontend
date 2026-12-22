@@ -433,10 +433,13 @@ const TaskDependenciesCard = ({ taskId, task, groupId }) => {
  * dashboards). Renders nothing for unblocked tasks. The pill
  * colour works on both themes, like the existing forwarded /
  * recurring badges on those cards.
+ *
+ * Optional: `message` replaces the short reason and is shown in
+ * full; `messageStyle` restyles that line.
  */
-export const BlockedTaskBadge = ({ task, style }) => {
+export const BlockedTaskBadge = ({ task, style, message, messageStyle }) => {
   if (!isTaskBlocked(task)) return null;
-  const reason = blockedReasonText(task);
+  const reason = message || blockedReasonText(task);
   return (
     <View style={[badgeStyles.wrap, style]}>
       <View style={badgeStyles.pill}>
@@ -444,7 +447,10 @@ export const BlockedTaskBadge = ({ task, style }) => {
         <Text style={badgeStyles.pillText}>BLOCKED</Text>
       </View>
       {reason ? (
-        <Text style={badgeStyles.reason} numberOfLines={2}>
+        <Text
+          style={[badgeStyles.reason, messageStyle]}
+          numberOfLines={message ? undefined : 2}
+        >
           {reason}
         </Text>
       ) : null}
