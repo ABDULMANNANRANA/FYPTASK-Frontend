@@ -28,7 +28,7 @@ import {
   incompletePrerequisites,
   isTaskBlocked,
 } from "../../services/taskDependencies";
-import { isDoneStatus } from "../../utils/taskStatus";
+import { isDoneStatus, isExpiredTask } from "../../utils/taskStatus";
 
 const { width } = Dimensions.get("window");
 
@@ -818,13 +818,13 @@ const GroupDashboard = ({ navigation, route }) => {
 
   const pendingTasks =
     tasks.filter(
-      (task) => !isDoneStatus(task.status)
+      (task) => !isDoneStatus(task.status) && !isExpiredTask(task)
     );
 
   // Task 4 — blocked tasks are a subset of the pending ones
   // (their stored status stays Pending; "Blocked" is calculated).
   const blockedTasks = tasks.filter(
-    (task) => isTaskBlocked(task)
+    (task) => isTaskBlocked(task) && !isExpiredTask(task)
   );
 
   const visibleTasks = {

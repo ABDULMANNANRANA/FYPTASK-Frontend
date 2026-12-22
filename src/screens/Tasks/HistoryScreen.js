@@ -112,6 +112,7 @@ const HistoryScreen = ({ navigation, route }) => {
   const [type, setType] = useState(initialType);
 
   const [completedTasks, setCompletedTasks] = useState([]);
+  const [expiredTasks, setExpiredTasks] = useState([]);
 
   const [loading, setLoading] = useState(false);
 
@@ -224,6 +225,7 @@ const HistoryScreen = ({ navigation, route }) => {
 
       if (!data?.success) {
         setCompletedTasks([]);
+        setExpiredTasks([]);
 
         console.log(
           'Fetch History Failed:',
@@ -235,26 +237,46 @@ const HistoryScreen = ({ navigation, route }) => {
 
       const historyData = data?.data || {};
       const done = Array.isArray(historyData.done) ? historyData.done : [];
+      const expired = Array.isArray(historyData.expired)
+        ? historyData.expired
+        : [];
 
-      // The API returns only completed tasks. Keep a client-side status check
-      // as a safety net so pending or snoozed records can never appear here.
+      // Personal History must show only personal tasks (groupId == null).
       const completedOnly = done.filter(item => {
+        if (item?.groupId != null) {
+          return false;
+        }
         const status = String(item?.status ?? '').toLowerCase();
         return status === 'done' || (!status && item?.isCompleted === true);
       });
 
-      const hasLocationInfo = completedOnly.some(
+      const expiredOnly = expired.filter(item => {
+        if (item?.groupId != null) {
+          return false;
+        }
+        const status = String(item?.status ?? '').toLowerCase();
+        return status === 'expired' || item?.isExpired === true;
+      });
+
+      const hasLocationInfo = [...completedOnly, ...expiredOnly].some(
         item =>
           item?.isLocationBased !== undefined || item?.latitude !== undefined,
       );
 
       setCompletedTasks(filterForTabList(completedOnly, type, hasLocationInfo));
+      setExpiredTasks(filterForTabList(expiredOnly, type, hasLocationInfo));
 
-      console.log('Completed Tasks:', completedOnly.length);
+      console.log(
+        'Completed Tasks:',
+        completedOnly.length,
+        'Expired Tasks:',
+        expiredOnly.length,
+      );
     } catch (error) {
       console.log('Fetch History Error:', error);
 
       setCompletedTasks([]);
+      setExpiredTasks([]);
 
       Alert.alert('Error', error?.message || 'Failed to fetch task history.');
     } finally {
@@ -486,7 +508,7 @@ const HistoryScreen = ({ navigation, route }) => {
     );
   };
 
-  const totalTasks = completedTasks.length;
+  const totalTasks = completedTasks.length + expiredTasks.length;
 
   // ============================================================
   // TOGGLE OPTIONS
@@ -651,7 +673,7 @@ const HistoryScreen = ({ navigation, route }) => {
           </View>
         ) : (
           <>
-            {/* COMPLETED TASKS ONLY */}
+            {/* COMPLETED TASKS */}
             {completedTasks.length > 0 && (
               <View style={styles.sectionContainer}>
                 {renderSectionHeader(
@@ -662,6 +684,21 @@ const HistoryScreen = ({ navigation, route }) => {
 
                 {completedTasks.map((item, index) =>
                   renderTask(item, index, true, '#10B981'),
+                )}
+              </View>
+            )}
+
+            {/* EXPIRED TASKS */}
+            {expiredTasks.length > 0 && (
+              <View style={styles.sectionContainer}>
+                {renderSectionHeader(
+                  'EXPIRED',
+                  expiredTasks.length,
+                  '#EF4444',
+                )}
+
+                {expiredTasks.map((item, index) =>
+                  renderTask(item, index, false, '#EF4444'),
                 )}
               </View>
             )}
