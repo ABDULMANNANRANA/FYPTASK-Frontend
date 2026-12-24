@@ -667,6 +667,15 @@ const GroupDashboard = ({ navigation, route }) => {
     });
   };
 
+  // Group Attendance (location-based attendance sessions for this group).
+  // Additive header entry only — existing dashboard layout is unchanged.
+  const handleOpenAttendance = () => {
+    navigation.navigate("GroupAttendance", {
+      groupId: Number(groupId),
+      groupName,
+    });
+  };
+
   const handleAddMember = () => {
     if (members.length >= MAX_GROUP_MEMBERS) {
       Alert.alert(
@@ -827,10 +836,15 @@ const GroupDashboard = ({ navigation, route }) => {
     (task) => isTaskBlocked(task) && !isExpiredTask(task)
   );
 
+  // Expired tasks stay visible here (same grouping as Group History)
+  // instead of silently disappearing from every dashboard tab.
+  const expiredTasks = tasks.filter((task) => isExpiredTask(task));
+
   const visibleTasks = {
     pending: pendingTasks,
     completed: completedTasks,
     blocked: blockedTasks,
+    expired: expiredTasks,
   }[taskView];
 
   return (
@@ -905,6 +919,16 @@ const GroupDashboard = ({ navigation, route }) => {
         </View>
 
         <View style={styles.headerActions}>
+          <TouchableOpacity
+            style={styles.headerAddButton}
+            onPress={handleOpenAttendance}
+            activeOpacity={0.7}
+            accessibilityLabel="Group attendance"
+            testID="group-attendance-button"
+          >
+            <Icon name="calendar-outline" size={23} color={primaryColor} />
+          </TouchableOpacity>
+
           <TouchableOpacity
             style={styles.headerAddButton}
             onPress={handleOpenHistory}
@@ -1389,6 +1413,7 @@ const GroupDashboard = ({ navigation, route }) => {
               { key: "pending", label: "Pending", count: pendingTasks.length },
               { key: "completed", label: "Completed", count: completedTasks.length },
               { key: "blocked", label: "Blocked", count: blockedTasks.length },
+              { key: "expired", label: "Expired", count: expiredTasks.length },
             ].map((option) => {
               const active = taskView === option.key;
               return (
@@ -1472,7 +1497,9 @@ const GroupDashboard = ({ navigation, route }) => {
                   },
                 ]}
               >
-                {taskView === "blocked"
+                {taskView === "expired"
+                  ? "No Expired Tasks"
+                  : taskView === "blocked"
                   ? "No Blocked Tasks"
                   : taskView === "completed"
                   ? "No Completed Tasks"
@@ -1490,7 +1517,9 @@ const GroupDashboard = ({ navigation, route }) => {
                   },
                 ]}
               >
-                {taskView === "blocked"
+                {taskView === "expired"
+                  ? "Tasks past their due date and time show up here."
+                  : taskView === "blocked"
                   ? "Tasks waiting for a prerequisite show up here."
                   : "Add a task to this group to get started."}
               </Text>

@@ -30,6 +30,16 @@ const initialDate = value => {
   date.setSeconds(0, 0);
   return date;
 };
+// Default due date/time for a NEW task: one hour from now. Defaulting to
+// the current minute meant the task was already past due by the time the
+// user finished typing, so it expired instantly and vanished from the
+// dashboard. A draft (mode switch / edit) keeps its chosen values above.
+const defaultDueDateTime = () => {
+  const date = new Date();
+  date.setSeconds(0, 0);
+  date.setHours(date.getHours() + 1);
+  return date;
+};
 
 // All three public AddTask screen names use this form so recipient selection,
 // request validation and recipient payloads cannot drift between task types.
@@ -38,7 +48,7 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   const draft = route?.params?.draft;
   const [title, setTitle] = useState(draft?.title || '');
   const [description, setDescription] = useState(draft?.description || '');
-  const [date, setDate] = useState(() => initialDate(draft?.date));
+  const [date, setDate] = useState(() => (draft?.date ? initialDate(draft.date) : defaultDueDateTime()));
   const [locationSchedule, setLocationSchedule] = useState(draft?.locationSchedule || null);
   const [picker, setPicker] = useState(null);
   const [geofence, setGeofence] = useState(() => draft?.geofence || ({ latitude: null, longitude: null,
@@ -200,6 +210,16 @@ const AddTaskForm = ({ navigation, route, mode }) => {
     // A ref closes the rapid-double-tap window before React updates disabled state.
     if (busy.current || submitted) return;
     if (!canSubmit) { Alert.alert('Complete the form', 'Enter the task details, choose an available recipient and schedule, and finish the repeat options.'); return; }
+    // A past due date/time would expire the task the moment it is created
+    // (and hide it from the dashboard), so block it here with a clear fix.
+    if (isTimeBased && date.getTime() <= Date.now()) {
+      Alert.alert('Due time has passed', 'Please choose a future date and time for this time-based task.');
+      return;
+    }
+    if (!isTimeBased && dateOnlyString(date) < dateOnlyString(new Date())) {
+      Alert.alert('Due date has passed', 'Please choose today or a future date for this task.');
+      return;
+    }
     busy.current = true;
     setSaving(true);
     try {
@@ -305,6 +325,11 @@ const AddTaskForm = ({ navigation, route, mode }) => {
                   {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
               </TouchableOpacity>
             </> : null}
+            {isTimeBased && date.getTime() <= Date.now() ? (
+              <Text style={[styles.helper, { color: '#DC2626' }]}>This due time has already passed — please choose a future time.</Text>
+            ) : !isTimeBased && dateOnlyString(date) < dateOnlyString(new Date()) ? (
+              <Text style={[styles.helper, { color: '#DC2626' }]}>This due date has already passed — please choose today or a future date.</Text>
+            ) : null}
             {picker ? <View>
               <DateTimePicker value={date} mode={picker} display={Platform.OS === 'ios' ? 'spinner' : 'default'} onChange={changeDate} />
               {Platform.OS === 'ios' ? <TouchableOpacity onPress={() => setPicker(null)} style={styles.done}>

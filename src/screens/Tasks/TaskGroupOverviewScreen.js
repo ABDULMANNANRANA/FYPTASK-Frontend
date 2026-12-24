@@ -25,6 +25,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useCurrentLocation } from '../../context/LocationContext';
 import { buildOsmMapHtml } from '../../services/osmMap';
 import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
+import TaskCommentsCard from '../../components/TaskCommentsCard';
 import TaskDependenciesCard from '../../components/TaskDependenciesCard';
 import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
 import {
@@ -908,6 +909,12 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
             The API re-checks membership on every call, so a member who
             has left the group loses access immediately. */}
         <TaskAttachmentsCard taskId={task?.id} />
+
+        {/* ---------- Comments / Discussion ----------
+            Shared with Personal Tasks (single TaskComments table).
+            Live group members only; the API re-checks membership on
+            every call, and Edit/Delete appear only on your own comments. */}
+        <TaskCommentsCard taskId={task?.id} />
         <TaskDependenciesCard taskId={task?.id} task={task} groupId={task?.groupId} />
 
         {/* ---------- Description ---------- */}

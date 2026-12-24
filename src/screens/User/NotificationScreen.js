@@ -76,6 +76,9 @@ const goToLogin = navigation => {
 /** Map any backend Type string to a stable UI kind. */
 const kindOf = rawType => {
   const type = String(rawType || '').toLowerCase();
+  // Group attendance types ("AttendanceCreated", "AttendanceCheckedIn", …)
+  // must win over the generic rules below.
+  if (type.includes('attendance')) return 'attendance';
   // "GroupArrived" must be matched BEFORE 'group', otherwise the generic
   // group rule swallows it. It must also be matched before 'done', since
   // the message body talks about finished arrivals.
@@ -95,6 +98,7 @@ const kindOf = rawType => {
 };
 
 const TYPE_META = {
+  attendance: { label: 'ATTENDANCE', icon: 'calendar-outline', color: '#0F766E' },
   arrival: { label: 'EVERYONE ARRIVED', icon: 'people-circle', color: '#099D9F' },
   created: { label: 'TASK CREATED', icon: 'add-circle', color: '#2563EB' },
   assigned: { label: 'ASSIGNED TO YOU', icon: 'person-add', color: '#4F46E5' },
@@ -199,9 +203,11 @@ const NotificationScreen = () => {
               id: n.id != null ? String(n.id) : `n-${index}`,
               notificationId: n.id ?? null,
               taskId: n.taskId ?? null,
+              attendanceSessionId: n.attendanceSessionId ?? null,
+              type: n.type || '',
               senderId: n.senderId ?? null,
               senderName: String(n.senderName || '').trim() || 'Group Member',
-              taskTitle: String(n.taskTitle || '').trim() || 'Task Notification',
+              taskTitle: String(n.taskTitle || n.attendanceSessionTitle || '').trim() || 'Task Notification',
               groupId: n.groupId ?? null,
               groupName: n.groupName || '',
               isGroupTask: Boolean(n.isGroupTask || n.groupId != null),
@@ -328,6 +334,18 @@ const NotificationScreen = () => {
   const openNotification = useCallback(
     item => {
       if (!item.isRead) markAsRead(item.notificationId);
+
+      // Group attendance notifications carry a session id instead of a
+      // task id — open the attendance session, not a task screen.
+      if (item.attendanceSessionId) {
+        navigation.navigate('AttendanceSessionDetails', {
+          sessionId: item.attendanceSessionId,
+          groupId: item.groupId,
+          groupName: item.groupName,
+        });
+        return;
+      }
+
       if (!item.taskId) return;
 
       // "All members have arrived" — the creator's one and only alert for

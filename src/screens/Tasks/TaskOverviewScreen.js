@@ -24,6 +24,7 @@ import { useCurrentLocation } from '../../context/LocationContext';
 import { buildOsmMapHtml } from '../../services/osmMap';
 import { describeRecurrence } from '../../utils/recurrence';
 import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
+import TaskCommentsCard from '../../components/TaskCommentsCard';
 import TaskDependenciesCard from '../../components/TaskDependenciesCard';
 import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
 import {
@@ -1150,6 +1151,10 @@ const TaskOverviewScreen = ({ navigation, route }) => {
             download or delete; the API enforces it and the card simply
             renders what it is given. */}
         <TaskAttachmentsCard taskId={task?.id} />
+
+        {/* COMMENTS — discussion on this task (personal: creator only;
+            the API enforces it and the card hides itself on a 403). */}
+        <TaskCommentsCard taskId={task?.id} />
         <TaskDependenciesCard taskId={task?.id} task={task} groupId={task?.groupId} />
 
         {/* PLACE CARD — everything a Location Based task is about */}

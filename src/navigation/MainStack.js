@@ -38,6 +38,13 @@ import LocationDemoTripScreen from '../screens/Tasks/LocationDemoTripScreen';
 
 import NotificationScreen from '../screens/User/NotificationScreen';
 
+import GroupAttendanceScreen from '../screens/Attendance/GroupAttendanceScreen';
+import CreateAttendanceSessionScreen from '../screens/Attendance/CreateAttendanceSessionScreen';
+import AttendanceSessionDetailsScreen from '../screens/Attendance/AttendanceSessionDetailsScreen';
+import AttendanceDemoGPSScreen from '../screens/Attendance/AttendanceDemoGPSScreen';
+import AttendanceDashboardScreen from '../screens/Attendance/AttendanceDashboardScreen';
+import AttendanceHistoryScreen from '../screens/Attendance/AttendanceHistoryScreen';
+
 import SettingScreen from '../screens/User/SettingScreen';
 import ChangePasswordScreen from '../screens/User/ChangePasswordScreen';
 import ExportReportsScreen from '../screens/Tasks/ExportReportsScreen';
@@ -230,6 +237,34 @@ const MainStack = () => {
       {/* =========================
           SETTINGS
       ========================== */}
+      {/* =========================
+          GROUP ATTENDANCE (location-based; group tasks only)
+      ========================== */}
+      <Stack.Screen
+        name="GroupAttendance"
+        component={GroupAttendanceScreen}
+      />
+      <Stack.Screen
+        name="CreateAttendanceSession"
+        component={CreateAttendanceSessionScreen}
+      />
+      <Stack.Screen
+        name="AttendanceSessionDetails"
+        component={AttendanceSessionDetailsScreen}
+      />
+      <Stack.Screen
+        name="AttendanceDemoGPS"
+        component={AttendanceDemoGPSScreen}
+      />
+      <Stack.Screen
+        name="AttendanceDashboard"
+        component={AttendanceDashboardScreen}
+      />
+      <Stack.Screen
+        name="AttendanceHistory"
+        component={AttendanceHistoryScreen}
+      />
+
       <Stack.Screen name="ChangePasswordScreen" component={ChangePasswordScreen} />
       <Stack.Screen name="ExportReportsScreen" component={ExportReportsScreen} />
       <Stack.Screen
