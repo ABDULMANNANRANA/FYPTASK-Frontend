@@ -14,6 +14,7 @@ import { refreshSelfTaskReminders } from '../utils/reminderScheduler';
 import { defaultRecurrence, recurrenceIsValid } from '../utils/recurrence';
 import { DEFAULT_GEOFENCE_RADIUS_METERS, taskCoordinates } from '../services/location';
 import { takePickedLocation } from '../services/locationPicker';
+import { formatAssignmentDistance } from '../services/taskAssignment';
 import { addTaskDependencies, getDependencyCandidates } from '../services/taskDependencies';
 import LocationCard from './LocationCard';
 import RecurrencePicker from './RecurrencePicker';
@@ -61,6 +62,11 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   const [requiredMemberIds, setRequiredMemberIds] = useState(draft?.requiredMemberIds || []);
   const [destinationName, setDestinationName] = useState(draft?.destinationName || '');
   const [destinationAddress, setDestinationAddress] = useState(draft?.destinationAddress || '');
+  // Feature 8 — assignment method for group location tasks: 'manual'
+  // keeps the existing pick-a-task behaviour, 'nearest' starts the
+  // sequential nearest-member offer flow right after creation.
+  const [assignmentMethod, setAssignmentMethod] = useState(draft?.assignmentMethod || 'manual');
+  const [responseTimeout, setResponseTimeout] = useState(draft?.responseTimeout || '2');
   const [members, setMembers] = useState([]);
   const [membersGroupId, setMembersGroupId] = useState(null);
   const [membersLoading, setMembersLoading] = useState(false);
@@ -185,6 +191,7 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       isGroupArrival: next.key === 'location' && isGroupArrival,
       requiredMemberIds: next.key === 'location' ? requiredMemberIds : [], destinationName, destinationAddress,
       recurrence, dependsOnTaskIds: selectedDependencyIds,
+      assignmentMethod, responseTimeout,
       locationSchedule: mode === 'location' ? locationSchedule : mode } });
   };
   const changeDate = (event, value) => {
@@ -226,6 +233,7 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       const payload = createTaskPayload({ mode, locationSchedule, title, description, date,
         recipient: selected, geofence, mentionedUserIds, isGroupArrival,
         requiredMemberIds, destinationName: destinationName || title, destinationAddress,
+        assignmentMethod, responseTimeoutMinutes: responseTimeout,
         recurrence: isGroupArrival ? { type: 'none' } : recurrence });
       const result = await apiClient('/Managment/task', { method: 'POST', body: JSON.stringify(payload) });
       if (!result?.success || !result?.data?.id) throw new Error('The server did not confirm task creation.');
@@ -246,10 +254,18 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       const repeatNote = payload.recurrenceType
         ? ' The next one will be created automatically when you complete this one.'
         : '';
+      // Feature 8 — surface the sequential-offer outcome when the task
+      // was created with "Assign to Nearest Member".
+      const assignment = result?.data?.assignment;
+      const nearestNote = assignment
+        ? assignment.started
+          ? ` Nearest-member assignment started: ${assignment.currentRecipient?.name || 'the nearest member'} was offered the task (${formatAssignmentDistance(assignment.currentRecipient?.distanceInMeters) || 'nearest'}) and has 2 minutes to respond.`
+          : ` ${assignment.message || 'Nearest-member assignment did not start.'}`
+        : '';
       const message = (isGroupArrival ? 'Arrival task created. Required members can open the Arrivals screen and share their location while travelling.'
         : selected.type === 'contact' ? `Task assigned to ${selected.name}. It will appear in their personal dashboard.`
         : selected.type === 'group' ? `Task added to ${selected.name}. Group members can pick it.`
-          : 'Your personal task has been created.') + repeatNote;
+          : 'Your personal task has been created.') + repeatNote + nearestNote;
       Alert.alert('Task created', message, [{ text: 'OK', onPress: () => {
         if (navigation.canGoBack()) navigation.goBack(); else navigation.navigate('HomeDashboard');
       } }]);
@@ -388,6 +404,53 @@ const AddTaskForm = ({ navigation, route, mode }) => {
               {!membersLoading && !members.length ? <Text style={[styles.helper, { color: muted }]}>No registered members are available to select.</Text> : null}
             </> : null}
           </View> : null}
+          {/* Feature 8 — assignment method (group location tasks only) */}
+          {groupId && mode === 'location' && !isGroupArrival ? (
+            <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
+              <Text style={[styles.label, { color: text }]}>Assignment Method</Text>
+              <View style={styles.modeRow}>
+                {[
+                  { key: 'manual', label: 'Manual', detail: 'Members can pick the task', icon: 'hand-left-outline' },
+                  { key: 'nearest', label: 'Nearest Member', detail: 'Offered to the closest member first', icon: 'navigate-circle-outline' },
+                ].map(option => (
+                  <TouchableOpacity key={option.key} disabled={locked}
+                    onPress={() => setAssignmentMethod(option.key)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: assignmentMethod === option.key }}
+                    style={[styles.typeChoice, { borderColor: assignmentMethod === option.key ? primary : border, backgroundColor: input }]}>
+                    <View style={styles.typeChoiceTop}>
+                      <Icon name={option.icon} size={20} color={assignmentMethod === option.key ? primary : muted} />
+                      <Icon name={assignmentMethod === option.key ? 'radio-button-on' : 'radio-button-off'} size={19} color={primary} />
+                    </View>
+                    <Text style={[styles.modeLabel, { color: text }]}>{option.label}</Text>
+                    <Text style={[styles.helper, { color: muted }]}>{option.detail}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {assignmentMethod === 'nearest' ? (
+                <>
+                  <Text style={[styles.helper, { color: muted }]}>
+                    The task is offered to the nearest member with a fresh GPS location. If they decline
+                    or do not respond in time, the next nearest member is asked automatically — never the
+                    whole group at once.
+                  </Text>
+                  <Text style={[styles.label, { color: text }]}>Response time (minutes)</Text>
+                  <View style={styles.modeRow}>
+                    {[1, 2, 3, 5].map(minutes => (
+                      <TouchableOpacity key={minutes} disabled={locked}
+                        onPress={() => setResponseTimeout(String(minutes))}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: Number(responseTimeout) === minutes }}
+                        style={[styles.mode, { borderColor: Number(responseTimeout) === minutes ? primary : border, backgroundColor: input }]}>
+                        <Icon name={Number(responseTimeout) === minutes ? 'radio-button-on' : 'radio-button-off'} size={19} color={primary} />
+                        <Text style={[styles.modeLabel, { color: text }]}>{minutes} min</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+            </View>
+          ) : null}
           {groupId ? <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
             <Text style={[styles.label, { color: text }]}>Mention group members (optional)</Text>
             <Text style={[styles.helper, { color: muted }]}>Mentions notify members; they do not pre-assign the shared task.</Text>

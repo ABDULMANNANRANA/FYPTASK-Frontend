@@ -26,6 +26,7 @@ import { describeRecurrence } from '../../utils/recurrence';
 import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
 import TaskCommentsCard from '../../components/TaskCommentsCard';
 import TaskDependenciesCard from '../../components/TaskDependenciesCard';
+import TaskAssignmentStatusCard from '../../components/TaskAssignmentStatusCard';
 import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
 import {
   distanceToTask,
@@ -857,6 +858,10 @@ const TaskOverviewScreen = ({ navigation, route }) => {
         showsVerticalScrollIndicator={false}
         bounces={true}
       >
+        {/* Feature 8: nearest-member assignment status / restart controls.
+            Renders nothing for personal tasks or non-participants. */}
+        <TaskAssignmentStatusCard taskId={routeTask?.id ?? routeTask?.Id} />
+
         {/* TASK CARD */}
         <View style={[styles.card, { backgroundColor: cardBg }]}>
           {/* Badge Row: status + task type */}

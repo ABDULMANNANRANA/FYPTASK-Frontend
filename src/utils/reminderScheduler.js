@@ -142,6 +142,18 @@ const handleNotification = notification => {
     }
     return;
   }
+  // Feature 8: tapping a private assignment-offer notification opens the
+  // request screen (Accept / Decline + countdown) for that offer.
+  if (data.kind === 'task-assignment') {
+    if (running && notification?.userInteraction && String(data.userId) === String(userId)) {
+      const requestId = Number(data.requestId);
+      if (!isCurrentRoute('AssignmentRequestScreen', routeParams =>
+        String(routeParams?.requestId) === String(requestId))) {
+        navigate('AssignmentRequestScreen', { requestId });
+      }
+    }
+    return;
+  }
   if (
     !running ||
     !enabled ||

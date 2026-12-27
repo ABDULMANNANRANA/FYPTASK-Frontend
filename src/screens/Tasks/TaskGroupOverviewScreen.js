@@ -28,6 +28,8 @@ import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
 import TaskCommentsCard from '../../components/TaskCommentsCard';
 import TaskDependenciesCard from '../../components/TaskDependenciesCard';
 import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
+// Feature 8: nearest-member assignment status (creator/admin) + recipient banner.
+import TaskAssignmentStatusCard from '../../components/TaskAssignmentStatusCard';
 import {
   distanceToTask,
   formatCoordinates,
@@ -586,6 +588,10 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
           />
         }
       >
+        {/* Feature 8: nearest-member assignment status / restart controls.
+            Renders nothing for personal tasks or non-participants. */}
+        <TaskAssignmentStatusCard taskId={task?.id ?? task?.Id} />
+
         {/* ---------- Hero ---------- */}
         <View style={[styles.hero, { backgroundColor: colors.heroBg }]}>
           <Text style={styles.heroTitle}>{task?.title || 'Group Task'}</Text>

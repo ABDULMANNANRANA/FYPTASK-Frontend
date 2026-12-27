@@ -40,6 +40,7 @@ export const buildRecipientSections = data => {
 export const createTaskPayload = ({ mode, locationSchedule, title, description, date,
   recipient, geofence, mentionedUserIds = [], isGroupArrival = false,
   requiredMemberIds = [], destinationName = '', destinationAddress = '',
+  assignmentMethod = 'manual', responseTimeoutMinutes = null,
   recurrence = null }) => {
   if (!recipient || !['self', 'contact', 'group'].includes(recipient.type)) {
     throw new Error('Please choose an available task recipient.');
@@ -68,6 +69,19 @@ export const createTaskPayload = ({ mode, locationSchedule, title, description, 
     requiredMemberIds: isGroupArrival ? [...new Set(requiredMemberIds.map(positiveId).filter(Boolean))] : [],
     destinationName: isGroupArrival ? String(destinationName || title).trim() : null,
     destinationAddress: isGroupArrival ? String(destinationAddress || '').trim() : null,
+
+    // Feature 8 — nearest-member sequential assignment. Sent only for
+    // group tasks so personal/contact tasks keep their exact old bodies;
+    // the backend validates group + destination + timeout.
+    ...(recipient.type === 'group'
+      ? {
+          assignmentMethod: assignmentMethod === 'nearest' ? 'nearest' : 'manual',
+          ...(assignmentMethod === 'nearest' &&
+              Number.isFinite(Number(responseTimeoutMinutes)) && Number(responseTimeoutMinutes) > 0
+            ? { responseTimeoutMinutes: Number(responseTimeoutMinutes) }
+            : {}),
+        }
+      : {}),
 
     // Recurring tasks. Spreads to nothing at all when the task does not
     // repeat, so the request body of a normal task is unchanged.

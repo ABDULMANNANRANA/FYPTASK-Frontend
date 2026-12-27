@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { startSelfTaskReminders } from '../utils/reminderScheduler';
 import { startGroupArrivalNotificationWatcher } from '../utils/notificationWatcher';
+import { startAssignmentRequestWatcher } from '../utils/assignmentWatcher';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import HomeDashboard from '../screens/Tasks/HomeDashboard';
@@ -36,6 +37,10 @@ import ReminderAlarmScreen from '../screens/Tasks/ReminderAlarmScreen';
 import LocationReminderAlarmScreen from '../screens/Tasks/LocationReminderAlarmScreen';
 import LocationDemoTripScreen from '../screens/Tasks/LocationDemoTripScreen';
 
+// Feature 8 — nearest-member assignment (request modal + dev sim panel).
+import AssignmentRequestScreen from '../screens/Tasks/AssignmentRequestScreen';
+import DevGpsSimulationScreen from '../screens/Dev/DevGpsSimulationScreen';
+
 import NotificationScreen from '../screens/User/NotificationScreen';
 
 import GroupAttendanceScreen from '../screens/Attendance/GroupAttendanceScreen';
@@ -55,9 +60,13 @@ const MainStack = () => {
   useEffect(() => {
     const stopReminders = startSelfTaskReminders();
     const stopArrivalNotifications = startGroupArrivalNotificationWatcher();
+    // Feature 8: foreground poller that opens the private assignment
+    // request screen the moment an offer is sent to the signed-in member.
+    const stopAssignmentWatcher = startAssignmentRequestWatcher();
     return () => {
       stopReminders?.();
       stopArrivalNotifications?.();
+      stopAssignmentWatcher?.();
     };
   }, []);
   return (
@@ -224,6 +233,19 @@ const MainStack = () => {
         name="LocationDemoTripScreen"
         component={LocationDemoTripScreen}
         options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
+
+      {/* =========================
+          NEAREST-MEMBER ASSIGNMENT (Feature 8)
+      ========================== */}
+      <Stack.Screen
+        name="AssignmentRequestScreen"
+        component={AssignmentRequestScreen}
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
+      <Stack.Screen
+        name="DevGpsSimulation"
+        component={DevGpsSimulationScreen}
       />
 
       {/* =========================

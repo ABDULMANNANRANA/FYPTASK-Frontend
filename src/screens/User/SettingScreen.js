@@ -1,5 +1,5 @@
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -95,10 +95,20 @@ const SettingScreen = ({ navigation }) => {
   const [dropdown, setDropdown] = useState(null);
   const [showLocation, setShowLocation] = useState(false);
   const [reload, setReload] = useState(0);
+  // Feature 8 (dev aid): true only while the backend reports the
+  // development-only GPS simulation enabled for THIS account.
+  const [devSimulationAvailable, setDevSimulationAvailable] = useState(false);
 
   const lock = useRef(false);
   const account = useRef(null);
   const active = useRef(false);
+
+  useEffect(() => {
+    apiClient('/GpsSimulation/status')
+      .then(response =>
+        setDevSimulationAvailable(response?.success === true && response?.data?.canUse === true))
+      .catch(() => setDevSimulationAvailable(false));
+  }, []);
 
   const colors = isDark
     ? {
@@ -783,6 +793,23 @@ const SettingScreen = ({ navigation }) => {
             navigation.navigate('ExportReportsScreen')
           }
         />
+
+        {/* Feature 8 dev aid: visible ONLY while the backend reports the
+            development-only GPS simulation as enabled AND this account is
+            an authorized development/testing account (production builds
+            never see this row). */}
+        {devSimulationAvailable ? (
+          <SettingRow
+            colors={colors}
+            icon="construct-outline"
+            label="Developer: GPS Simulation"
+            testID="settings-dev-gps-simulation"
+            disabled={saving}
+            onPress={() =>
+              navigation.navigate('DevGpsSimulation')
+            }
+          />
+        ) : null}
 
         {section('Location')}
 

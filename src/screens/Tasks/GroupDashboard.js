@@ -24,6 +24,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTheme } from "../../context/ThemeContext";
 import { BASE_URL } from "../../config/api";
 import { BlockedTaskBadge } from "../../components/TaskDependenciesCard";
+import AssignmentOfferCard from "../../components/AssignmentOfferCard";
 import {
   incompletePrerequisites,
   isTaskBlocked,
@@ -1003,6 +1004,9 @@ const GroupDashboard = ({ navigation, route }) => {
           />
         }
       >
+        {/* Feature 8: private nearest-member assignment offer for THIS
+            member — renders nothing when no offer is pending. */}
+        <AssignmentOfferCard />
         <View
           style={
             styles.responsiveWrapper
