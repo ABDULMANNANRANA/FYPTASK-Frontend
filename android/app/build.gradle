@@ -121,3 +121,24 @@ dependencies {
     exclude group: 'com.android.support', module: 'support-v4'
 }
 }
+
+// ============================================================
+// FIREBASE CLOUD MESSAGING
+// ============================================================
+// Applied only when the config file is present, so a clone without Firebase
+// credentials still builds (and the app falls back to the existing 15-second
+// notification polling - see src/utils/notificationWatcher.js).
+//
+// TO ENABLE PUSH:
+//   1. Create the Android app in the Firebase console with the package name
+//      from android/app/src/main/AndroidManifest.xml.
+//   2. Download google-services.json into android/app/.
+//   3. npm install @react-native-firebase/app @react-native-firebase/messaging
+//   4. Rebuild. This block then applies the plugin automatically.
+// Never commit google-services.json.
+if (file("google-services.json").exists()) {
+    apply plugin: "com.google.gms.google-services"
+} else {
+    logger.lifecycle("[push] android/app/google-services.json not found - " +
+            "push notifications are disabled, in-app polling stays active.")
+}

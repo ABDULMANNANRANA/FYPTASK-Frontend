@@ -6,6 +6,8 @@ import RootNavigator from './src/navigation/index'; // your stack file
 import { ThemeProvider } from './src/context/ThemeContext';
 import { LocationProvider } from './src/context/LocationContext';
 import GeofenceWatcher from './src/components/GeofenceWatcher';
+import PushNotifications from './src/components/PushNotifications';
+
 import { navigationRef } from './src/navigation/navigationRef';
 
 export default function App() {
@@ -19,6 +21,12 @@ export default function App() {
         {/* Watches your position and raises the "you are near a saved task"
             alert. Renders nothing itself. */}
         <GeofenceWatcher />
+
+        {/* Registers this device for Firebase Cloud Messaging and routes a
+            tapped notification to the right screen. Renders nothing, and
+            no-ops when Firebase is not configured (polling still delivers
+            every alert - see utils/notificationWatcher.js). */}
+        <PushNotifications />
       </LocationProvider>
     </ThemeProvider>
   );
@@ -139,8 +147,6 @@ export default function App() {
 // });
 
 // export default App;
-
-
 
 
 

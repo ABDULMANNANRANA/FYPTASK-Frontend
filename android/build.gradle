@@ -5,9 +5,10 @@ buildscript {
         compileSdkVersion = 37
         targetSdkVersion = 36
         ndkVersion = "27.1.12297006"
-        // kotlinVersion = "2.2.0"
-        // kotlinVersion = "2.2.10"
-        kspVersion = "2.2.0-2.0.2" 
+        // AGP 9 lifts the Kotlin Gradle plugin to 2.2.10 regardless of this value,
+        // so it must be declared here so KSP (used by async-storage) matches the compiler.
+        kotlinVersion = "2.2.10"
+        kspVersion = "2.2.10-2.0.2"
     }
     repositories {
         google()

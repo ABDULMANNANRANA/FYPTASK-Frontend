@@ -1,10 +1,25 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-        <!-- Place reminders: read the device position while the app is open.
-         Foreground only - no background permission needed. -->
+        <!-- Place reminders read the device position while the app is open.
+             Background reading (needed by nearest-member assignment) is covered
+             by ACCESS_BACKGROUND_LOCATION below. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Nearest-member assignment needs a fresh position even when the app is
+         closed or the screen is locked. Without this, a member's last known
+         location goes stale after 5 minutes and the backend (correctly)
+         excludes them from the nearest-member queue.
+         Requested at runtime from the Settings screen; on Android 11+ the user
+         must choose "Allow all the time" in the app's settings page. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+    <!-- The location keep-alive runs in a foreground service (permanent,
+         low-importance notification), which is the only mechanism Android
+         provides for this. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <!-- Task reminders (ReminderAlarmScreen popups / local notifications) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -22,6 +37,15 @@
       android:theme="@style/AppTheme"
       android:usesCleartextTraffic="${usesCleartextTraffic}"
       android:supportsRtl="true">
+
+      <!-- Foreground service that posts the device position to
+           POST /api/User/location while the app is backgrounded. -->
+      <service
+        android:name=".location.LocationTrackingService"
+        android:enabled="true"
+        android:exported="false"
+        android:foregroundServiceType="location"
+        android:stopWithTask="false" />
       <activity
         android:name=".MainActivity"
         android:label="@string/app_name"
