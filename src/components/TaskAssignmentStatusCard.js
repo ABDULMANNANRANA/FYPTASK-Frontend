@@ -136,9 +136,9 @@ const TaskAssignmentStatusCard = ({ taskId }) => {
   }
 
   if (!status || status.processStatus == null) {
-    // No assignment has ever been started. Offer the entry point to
-    // whoever can manage it (spec §11.A/D).
-    if (!status?.canManage) return null;
+    // No assignment has ever been started. Only the task creator may see
+    // the "Assign to Nearest Member" button.
+    if (!status?.isTaskCreator) return null;
     return (
       <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
         <View style={styles.headerRow}>

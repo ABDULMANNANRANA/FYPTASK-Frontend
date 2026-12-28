@@ -27,9 +27,9 @@ import { navigate } from '../navigation/navigationRef';
 // ============================================================
 const ASSIGNMENT_POLL_MS = 15000;
 
-const AssignmentOfferCard = () => {
-  const { isDark } = useTheme();
-  const theme = useTheme().theme || {};
+const AssignmentOfferCard = ({ onResponded } = {}) => {
+  const { isDark, theme: rawTheme } = useTheme();
+  const theme = rawTheme || {};
   const text = theme.text || (isDark ? '#FFFFFF' : '#0F172A');
   const muted = isDark ? '#94A3B8' : '#64748B';
   const surface = theme.card || (isDark ? '#1E293B' : '#FFFFFF');
@@ -101,6 +101,9 @@ const AssignmentOfferCard = () => {
         throw new Error(response?.message || 'The request is no longer active.');
       }
       setRequest(null);
+      if (typeof onResponded === 'function') {
+        onResponded(kind, request);
+      }
       Alert.alert(
         kind === 'accept' ? 'Task accepted' : 'Request declined',
         response.message ||
@@ -149,7 +152,7 @@ const AssignmentOfferCard = () => {
           accessibilityRole="button"
           disabled={busy}
           onPress={() => respond('decline')}
-          style={[styles.button, styles.decline, { borderColor: border }]}
+          style={[styles.button, styles.decline, { borderColor: border }, busy && styles.disabled]}
         >
           <Text style={[styles.declineText, { color: '#DC2626' }]}>Decline</Text>
         </TouchableOpacity>

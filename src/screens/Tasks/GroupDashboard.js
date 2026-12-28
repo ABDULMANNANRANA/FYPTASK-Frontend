@@ -1006,7 +1006,7 @@ const GroupDashboard = ({ navigation, route }) => {
       >
         {/* Feature 8: private nearest-member assignment offer for THIS
             member — renders nothing when no offer is pending. */}
-        <AssignmentOfferCard />
+        <AssignmentOfferCard onResponded={fetchGroupData} />
         <View
           style={
             styles.responsiveWrapper
