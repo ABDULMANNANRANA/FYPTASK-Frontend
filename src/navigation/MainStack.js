@@ -54,6 +54,10 @@ import SettingScreen from '../screens/User/SettingScreen';
 import ChangePasswordScreen from '../screens/User/ChangePasswordScreen';
 import ExportReportsScreen from '../screens/Tasks/ExportReportsScreen';
 
+// Task Preferences (Settings -> Preferences -> Task Preferences).
+// Per-user default priority / reminder / task type.
+import TaskPreferences from '../screens/Tasks/TaskPreferences';
+
 const Stack = createNativeStackNavigator();
 
 const MainStack = () => {
@@ -292,6 +296,10 @@ const MainStack = () => {
       <Stack.Screen
         name="SettingScreen"
         component={SettingScreen}
+      />
+      <Stack.Screen
+        name="TaskPreferences"
+        component={TaskPreferences}
       />
     </Stack.Navigator>
   );

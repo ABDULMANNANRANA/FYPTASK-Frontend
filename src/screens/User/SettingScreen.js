@@ -665,6 +665,17 @@ const SettingScreen = ({ navigation }) => {
           />
         </SettingRow>
 
+        {/* Task Preferences (PDF scenario) — per-user default priority,
+            reminder and task type. Opens src/screens/Tasks/TaskPreferences.js */}
+        <SettingRow
+          colors={colors}
+          icon="options-outline"
+          label="Task Preferences"
+          subtitle="Priority, Reminder & Task Type"
+          testID="settings-task-preferences"
+          onPress={() => navigation.navigate('TaskPreferences')}
+        />
+
         <SettingRow
           colors={colors}
           icon="moon-outline"

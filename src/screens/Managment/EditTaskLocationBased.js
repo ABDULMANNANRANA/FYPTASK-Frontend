@@ -18,6 +18,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { putJson } from '../../services/locationApi';
 import LocationCard from '../../components/LocationCard';
 import TaskDependenciesCard from '../../components/TaskDependenciesCard';
+import TaskPrioritySelector from '../../components/TaskPrioritySelector';
 import { takePickedLocation } from '../../services/locationPicker';
 import { DEFAULT_GEOFENCE_RADIUS_METERS } from '../../services/location';
 
@@ -49,6 +50,8 @@ const EditTaskLocationBased = ({ navigation, route }) => {
 
   const [title, setTitle] = useState(task?.title || '');
   const [description, setDescription] = useState(task?.description || '');
+  // Task priority (Low | Medium | High) — per task, personal or group.
+  const [priority, setPriority] = useState(task?.priority || 'Medium');
   const [loading, setLoading] = useState(false);
 
   // Prefilled from the task's saved place, editable here.
@@ -139,6 +142,7 @@ const EditTaskLocationBased = ({ navigation, route }) => {
       const data = await putJson(`/Managment/${task.id}`, {
         title: title.trim(),
         description: description.trim(),
+        priority,
 
         // Location based: no date, no time — the place is the trigger.
         dueDate: null,
@@ -339,6 +343,18 @@ const EditTaskLocationBased = ({ navigation, route }) => {
             editable={!loading}
           />
         </View>
+
+        {/* -------------------------------------------- PRIORITY */}
+        <TaskPrioritySelector
+          value={priority}
+          onChange={setPriority}
+          disabled={loading}
+          cardBg={cardBg}
+          inputBg={inputBg}
+          borderColor={borderClr}
+          textColor={textColor}
+          subTextColor={subTextColor}
+        />
 
         {/* --------------------------------------------- THE PLACE */}
         <LocationCard

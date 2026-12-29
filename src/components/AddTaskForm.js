@@ -9,6 +9,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useTaskRecipients } from '../hooks/useTaskRecipients';
 import { apiClient } from '../utils/apiClient';
 import { createTaskPayload, initialRecipientKey } from '../utils/taskRecipients';
+import { DEFAULT_TASK_PRIORITY, TASK_PRIORITY_OPTIONS, taskPriorityMeta } from '../utils/taskPriority';
 import { dateOnlyString } from '../utils/taskDates';
 import { refreshSelfTaskReminders } from '../utils/reminderScheduler';
 import { defaultRecurrence, recurrenceIsValid } from '../utils/recurrence';
@@ -49,6 +50,10 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   const draft = route?.params?.draft;
   const [title, setTitle] = useState(draft?.title || '');
   const [description, setDescription] = useState(draft?.description || '');
+  // Task priority (Low | Medium | High) — stored on the task itself and shown
+  // to everyone who can see it. Defaults to Medium, which is also the backend
+  // default, so nothing changes for a task created without touching it.
+  const [priority, setPriority] = useState(draft?.priority || DEFAULT_TASK_PRIORITY);
   const [date, setDate] = useState(() => (draft?.date ? initialDate(draft.date) : defaultDueDateTime()));
   const [locationSchedule, setLocationSchedule] = useState(draft?.locationSchedule || null);
   const [picker, setPicker] = useState(null);
@@ -187,7 +192,7 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       setRequiredMemberIds([]);
     }
     navigation.replace(next.screen, { draft: { title, description, date: date.toISOString(),
-      recipientKey: recipients.selectedKey, geofence, mentionedUserIds,
+      priority, recipientKey: recipients.selectedKey, geofence, mentionedUserIds,
       isGroupArrival: next.key === 'location' && isGroupArrival,
       requiredMemberIds: next.key === 'location' ? requiredMemberIds : [], destinationName, destinationAddress,
       recurrence, dependsOnTaskIds: selectedDependencyIds,
@@ -234,6 +239,7 @@ const AddTaskForm = ({ navigation, route, mode }) => {
         recipient: selected, geofence, mentionedUserIds, isGroupArrival,
         requiredMemberIds, destinationName: destinationName || title, destinationAddress,
         assignmentMethod, responseTimeoutMinutes: responseTimeout,
+        priority,
         recurrence: isGroupArrival ? { type: 'none' } : recurrence });
       const result = await apiClient('/Managment/task', { method: 'POST', body: JSON.stringify(payload) });
       if (!result?.success || !result?.data?.id) throw new Error('The server did not confirm task creation.');
@@ -309,6 +315,30 @@ const AddTaskForm = ({ navigation, route, mode }) => {
                   : selected?.type === 'group' ? 'This is a shared group task. A member can pick it.' : 'This task is only for you.'}
               </Text>
             </View>
+          </View>
+          {/* Task priority (Low | Medium | High) — works for personal, contact
+              and group tasks. High tasks are sorted to the top of the
+              dashboard and carry a coloured badge visible to everyone. */}
+          <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
+            <Text style={[styles.label, { color: text }]}>Priority</Text>
+            <View style={styles.modeRow}>
+              {TASK_PRIORITY_OPTIONS.map(option => {
+                const active = priority === option.value;
+                return (
+                  <TouchableOpacity key={option.value} testID={`task-priority-${option.value}`}
+                    accessibilityRole="radio" accessibilityLabel={`${option.label} priority`}
+                    accessibilityState={{ selected: active, disabled: locked }}
+                    onPress={() => setPriority(option.value)} disabled={locked}
+                    style={[styles.mode, { borderColor: active ? option.color : border, backgroundColor: input }]}>
+                    <Icon name={active ? 'flag' : 'flag-outline'} size={20} color={active ? option.color : muted} />
+                    <Text style={[styles.modeLabel, { color: active ? option.color : muted }]}>{option.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <Text style={[styles.helper, { color: muted }]}>
+              {taskPriorityMeta(priority).hint} Everyone who can see this task sees the same priority.
+            </Text>
           </View>
           <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
             <Text style={[styles.label, { color: text }]}>Task type</Text>

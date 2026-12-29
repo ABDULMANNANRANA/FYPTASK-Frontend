@@ -27,6 +27,7 @@ import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
 import TaskCommentsCard from '../../components/TaskCommentsCard';
 import TaskDependenciesCard from '../../components/TaskDependenciesCard';
 import TaskAssignmentStatusCard from '../../components/TaskAssignmentStatusCard';
+import { TASK_PRIORITY_OPTIONS, taskPriorityMeta } from '../../utils/taskPriority';
 import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
 import {
   distanceToTask,
@@ -113,6 +114,9 @@ const TaskOverviewScreen = ({ navigation, route }) => {
   // Sender-only delivery report for a task that was forwarded.
   const [forwardStatus, setForwardStatus] = useState([]);
   const [forwardStatusLoading, setForwardStatusLoading] = useState(false);
+
+  // Task priority: saving flag for the creator-only selector below.
+  const [prioritySaving, setPrioritySaving] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem('userId').then(setCurrentUserId).catch(() => {});
@@ -271,6 +275,14 @@ const TaskOverviewScreen = ({ navigation, route }) => {
   const geofenceOn = hasPlace && task?.geofenceEnabled !== false;
   const taskAssignedTo = task?.assignedTo ?? task?.AssignedTo ?? null;
   const taskCreatedBy = task?.createdBy ?? task?.CreatedBy ?? null;
+
+  // Priority: only the creator may change it (same rule as the backend),
+  // and it is frozen once the task is done.
+  const currentPriority = task?.priority ?? task?.Priority ?? 'Medium';
+  const canEditPriority =
+    Boolean(currentUserId) &&
+    String(taskCreatedBy ?? '') === String(currentUserId) &&
+    !completed;
   const demoRecipientId = taskAssignedTo ?? taskCreatedBy;
   const canStartDemoTrip = hasPlace && geofenceOn && !completed && !detailLoading &&
     currentUserId != null && demoRecipientId != null &&
@@ -516,6 +528,73 @@ const TaskOverviewScreen = ({ navigation, route }) => {
     } catch (error) {
       console.log('Response JSON Error:', error);
       return {};
+    }
+  };
+
+  // ============================================================
+  // CHANGE TASK PRIORITY  (creator only)
+  // One shared control for every task type — time based, non-time
+  // based, location based, personal or group — so the three Edit
+  // screens never need to know that priority exists.
+  // ============================================================
+  const changePriority = async nextPriority => {
+    const taskId = task?.id ?? task?.Id;
+
+    if (!taskId || prioritySaving || nextPriority === currentPriority) {
+      return;
+    }
+
+    setPrioritySaving(true);
+
+    // Optimistic: the badge and the pills react instantly, then revert
+    // if the server refuses (403 / offline).
+    setTask(previous =>
+      previous
+        ? { ...previous, priority: nextPriority, Priority: nextPriority }
+        : previous
+    );
+
+    try {
+      const token = await getToken();
+
+      if (!token) {
+        setTask(previous =>
+          previous
+            ? { ...previous, priority: currentPriority, Priority: currentPriority }
+            : previous
+        );
+
+        return;
+      }
+
+      const response = await fetch(`${BASE_URL}/Task/task/${taskId}/priority`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ priority: nextPriority }),
+      });
+
+      const data = await getResponseData(response);
+
+      if (!response.ok) {
+        throw new Error(data?.message || 'Could not change the priority.');
+      }
+    } catch (error) {
+      setTask(previous =>
+        previous
+          ? { ...previous, priority: currentPriority, Priority: currentPriority }
+          : previous
+      );
+
+      Alert.alert(
+        'Priority not changed',
+        error?.message || 'Please try again.'
+      );
+    } finally {
+      setPrioritySaving(false);
     }
   };
 
@@ -888,6 +967,42 @@ const TaskOverviewScreen = ({ navigation, route }) => {
               </Text>
             </View>
 
+            {/* Task priority (Low / Medium / High) — the same badge every
+                dashboard shows, so the detail screen never disagrees. */}
+            <View
+              style={[
+                styles.statusBadge,
+                {
+                  backgroundColor: `${taskPriorityMeta(
+                    task?.priority ?? task?.Priority
+                  ).color}22`,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.statusDot,
+                  {
+                    backgroundColor: taskPriorityMeta(
+                      task?.priority ?? task?.Priority
+                    ).color,
+                  },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.statusText,
+                  {
+                    color: taskPriorityMeta(
+                      task?.priority ?? task?.Priority
+                    ).color,
+                  },
+                ]}
+              >
+                {taskPriorityMeta(task?.priority ?? task?.Priority).label} Priority
+              </Text>
+            </View>
+
             <View
               style={[
                 styles.typeBadge,
@@ -918,7 +1033,85 @@ const TaskOverviewScreen = ({ navigation, route }) => {
                 {taskTypeLabel}
               </Text>
             </View>
+          </View>
 
+          {/* PRIORITY — creator only, one control for every task type
+              (time based / non-time based / location based, personal or
+              group). Changes are saved instantly by the dedicated
+              PUT /api/Task/task/{id}/priority endpoint. */}
+          {canEditPriority ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginTop: 12,
+                gap: 10,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '700',
+                  color: isDark ? '#94A3B8' : '#64748B',
+                }}
+              >
+                Priority
+              </Text>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {TASK_PRIORITY_OPTIONS.map(option => {
+                  const active =
+                    String(currentPriority).toLowerCase() ===
+                    option.value.toLowerCase();
+
+                  return (
+                    <TouchableOpacity
+                      key={option.value}
+                      testID={`task-priority-${option.value}`}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`${option.label} priority`}
+                      accessibilityState={{
+                        selected: active,
+                        disabled: prioritySaving,
+                      }}
+                      disabled={prioritySaving}
+                      activeOpacity={0.8}
+                      onPress={() => changePriority(option.value)}
+                      style={{
+                        paddingHorizontal: 11,
+                        paddingVertical: 5,
+                        borderRadius: 8,
+                        borderWidth: 1.5,
+                        borderColor: active ? option.color : isDark ? '#334155' : '#E2E8F0',
+                        backgroundColor: active ? `${option.color}22` : 'transparent',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '800',
+                          color: active
+                            ? option.color
+                            : isDark
+                              ? '#94A3B8'
+                              : '#64748B',
+                        }}
+                      >
+                        {option.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+
+                {prioritySaving ? (
+                  <ActivityIndicator size="small" color="#64748B" />
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+
+          <View>
             {detailLoading ? (
               <ActivityIndicator
                 size="small"

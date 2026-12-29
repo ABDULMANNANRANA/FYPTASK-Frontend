@@ -1,5 +1,6 @@
 import { dateOnlyString } from './taskDates';
 import { recurrencePayload } from './recurrence';
+import { DEFAULT_TASK_PRIORITY, normalizeTaskPriority } from './taskPriority';
 import { taskCoordinates, taskRadiusMeters } from '../services/location';
 
 const positiveId = value => {
@@ -41,7 +42,7 @@ export const createTaskPayload = ({ mode, locationSchedule, title, description, 
   recipient, geofence, mentionedUserIds = [], isGroupArrival = false,
   requiredMemberIds = [], destinationName = '', destinationAddress = '',
   assignmentMethod = 'manual', responseTimeoutMinutes = null,
-  recurrence = null }) => {
+  priority = DEFAULT_TASK_PRIORITY, recurrence = null }) => {
   if (!recipient || !['self', 'contact', 'group'].includes(recipient.type)) {
     throw new Error('Please choose an available task recipient.');
   }
@@ -56,6 +57,12 @@ export const createTaskPayload = ({ mode, locationSchedule, title, description, 
   const isTimeBased = mode === 'time' || (mode === 'location' && locationSchedule === 'time');
   return {
     title: title.trim(), description: description.trim(),
+
+    // Task priority — Low | Medium | High. Applies to personal, contact and
+    // group tasks alike; the backend defaults to Medium when it is absent,
+    // so an older build keeps working.
+    priority: normalizeTaskPriority(priority),
+
     dueDate: dateOnlyString(date),
     dueTime: isTimeBased ? `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}:00` : null,
     isTimeBased,

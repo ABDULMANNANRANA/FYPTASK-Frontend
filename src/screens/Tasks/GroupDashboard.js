@@ -25,6 +25,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { BASE_URL } from "../../config/api";
 import { BlockedTaskBadge } from "../../components/TaskDependenciesCard";
 import AssignmentOfferCard from "../../components/AssignmentOfferCard";
+import { taskPriorityMeta } from "../../utils/taskPriority";
 import {
   incompletePrerequisites,
   isTaskBlocked,
@@ -1607,6 +1608,38 @@ const GroupDashboard = ({ navigation, route }) => {
                         >
                           {task.title}
                         </Text>
+
+                        {/* Task priority badge (personal & group tasks).
+                            High = red, Medium = orange, Low = green. The API
+                            already returns High tasks first, so the badge and
+                            the order always agree. */}
+                        {task.priority ? (
+                          <View
+                            style={{
+                              alignSelf: "flex-start",
+                              marginTop: 4,
+                              paddingHorizontal: 8,
+                              paddingVertical: 2,
+                              borderRadius: 6,
+                              backgroundColor: taskPriorityMeta(
+                                task.priority
+                              ).color,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 9,
+                                fontWeight: "800",
+                                color: "#FFFFFF",
+                                letterSpacing: 0.4,
+                              }}
+                            >
+                              {taskPriorityMeta(
+                                task.priority
+                              ).label.toUpperCase()}
+                            </Text>
+                          </View>
+                        ) : null}
 
                         {task.description ? (
                           <Text

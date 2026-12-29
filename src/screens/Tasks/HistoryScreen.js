@@ -18,6 +18,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTheme } from '../../context/ThemeContext';
 import { useFocusEffect } from '@react-navigation/native';
 import { BASE_URL } from '../../config/api';
+import { taskPriorityMeta } from '../../utils/taskPriority';
 
 // ============================================================
 // ONE UNIFIED HISTORY SCREEN
@@ -399,6 +400,27 @@ const HistoryScreen = ({ navigation, route }) => {
             >
               {item.title || 'Untitled Task'}
             </Text>
+
+            {/* Task priority chip — history keeps the same badge as the
+                dashboards so an old task is still identifiable. */}
+            {item.priority ? (
+              <View
+                style={{
+                  alignSelf: 'flex-start',
+                  marginTop: 4,
+                  paddingHorizontal: 7,
+                  paddingVertical: 1,
+                  borderRadius: 5,
+                  backgroundColor: taskPriorityMeta(item.priority).color,
+                }}
+              >
+                <Text
+                  style={{ fontSize: 9, fontWeight: '800', color: '#FFFFFF' }}
+                >
+                  {taskPriorityMeta(item.priority).label.toUpperCase()}
+                </Text>
+              </View>
+            ) : null}
 
             {item.description ? (
               <Text

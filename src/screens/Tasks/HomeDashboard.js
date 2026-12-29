@@ -19,6 +19,7 @@ import { BASE_URL } from '../../config/api';
 import { startSelfTaskReminders } from '../../utils/reminderScheduler';
 import { BlockedTaskBadge } from '../../components/TaskDependenciesCard';
 import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
+import { taskPriorityMeta } from '../../utils/taskPriority';
 
 const goToLogin = navigation => {
   navigation.reset({
@@ -1193,6 +1194,33 @@ const HomeDashboard = ({ navigation }) => {
                   >
                     {task.title}
                   </Text>
+
+                  {/* Task priority badge (personal & group tasks).
+                      High = red, Medium = orange, Low = green. */}
+                  {task.priority ? (
+                    <View
+                      style={{
+                        alignSelf: 'flex-start',
+                        marginTop: 3,
+                        paddingHorizontal: 8,
+                        paddingVertical: 2,
+                        borderRadius: 6,
+                        backgroundColor: taskPriorityMeta(task.priority)
+                          .color,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 9,
+                          fontWeight: '800',
+                          color: '#FFFFFF',
+                          letterSpacing: 0.4,
+                        }}
+                      >
+                        {taskPriorityMeta(task.priority).label.toUpperCase()}
+                      </Text>
+                    </View>
+                  ) : null}
 
                   <Text
                     style={[

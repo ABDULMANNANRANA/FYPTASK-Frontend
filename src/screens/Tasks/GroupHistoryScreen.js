@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import { taskPriorityMeta } from '../../utils/taskPriority';
 import Icon from '@react-native-vector-icons/ionicons';
 
 import { useTheme } from '../../context/ThemeContext';
@@ -199,6 +200,20 @@ const GroupHistoryScreen = ({ navigation, route }) => {
             <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>
               {item.title || 'Untitled Task'}
             </Text>
+            {/* Task priority chip */}
+            {item.priority ? (
+              <Text
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: taskPriorityMeta(item.priority).color,
+                    color: '#FFFFFF',
+                  },
+                ]}
+              >
+                {taskPriorityMeta(item.priority).label}
+              </Text>
+            ) : null}
             <Text style={[styles.chip, done ? styles.doneChip : styles.expiredChip]}>
               {item.status || 'Pending'}
             </Text>
