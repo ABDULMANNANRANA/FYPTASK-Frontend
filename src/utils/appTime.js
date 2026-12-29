@@ -1,27 +1,28 @@
 /**
  * ============================================================
- * APP TIME — UTCl instants rendered in Pakistan Standard Time
+ * APP TIME — every time in the app is Pakistan Standard Time (PKT)
  * ============================================================
  *
- * The backend now stores every INSTANT in UTC (Services/AppClock.cs on the API
- * side). Those values must be shown to the user in Pakistan time, and they must
- * be shown the same way regardless of the phone's own timezone setting — a
- * student who travels or whose phone is set to UTC must not see deadlines shift.
+ * The backend (Services/AppClock.cs) reads and writes every timestamp as
+ * Pakistan wall-clock time. Its JSON output carries "+05:00", and values it
+ * receives without a zone are read as PKT. This module is the frontend side
+ * of that contract. Two kinds of value exist:
+ *
+ *   INSTANT    A moment that happened or is scheduled (sentAt, expiresAtUtc,
+ *              responseDeadline, wakeAt). Stored as a real JS Date. Shown
+ *              in PKT with formatPkt* helpers.
+ *
+ *   WALL DATE  A calendar/clock value the user chose (due date, due time,
+ *              recurrence day, attendance window). Stored as a JS Date whose
+ *              LOCAL fields equal the PKT wall clock. That keeps pickers,
+ *              getHours()/getDate() and dateOnlyString() correct on any
+ *              phone, whatever its zone. Convert with wallDateFromInstant /
+ *              instantFromWallDate at the edges.
  *
  * WHY NOT Intl.DateTimeFormat WITH A timeZone?
- *   Hermes ships a reduced ICU on Android. Intl is present but timeZone support
- *   is not guaranteed on every build, and a missing timeZone silently falls back
- *   to the device zone - the exact bug this file exists to prevent.
- *
- *   Asia/Karachi is a fixed UTC+05:00 offset and has never observed DST, so
- *   converting is exact arithmetic: add five hours and read the UTC fields.
- *   That is provably correct here and does not depend on any locale data.
- *
- * WALL-CLOCK VALUES ARE NOT HANDLED HERE.
- *   Tasks.DueDate / DueTime and recurrence dates are stored as the user's local
- *   wall clock on purpose (see src/utils/taskDates.js, which already parses them
- *   as device-local times). Do not run those through this module: they are not
- *   instants and must not be shifted.
+ *   Hermes ships a reduced ICU on some Android builds, and a missing timeZone
+ *   silently falls back to the device zone. Asia/Karachi is a fixed UTC+05:00
+ *   offset with no DST, so conversion is exact arithmetic.
  * ============================================================
  */
 
@@ -29,15 +30,19 @@ export const APP_TIMEZONE = 'Asia/Karachi';
 export const APP_TIMEZONE_LABEL = 'PKT';
 export const APP_UTC_OFFSET_MINUTES = 5 * 60;
 
+const OFFSET_MS = APP_UTC_OFFSET_MINUTES * 60 * 1000;
+
 const MONTHS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
+const pad = n => String(n).padStart(2, '0');
+
 /**
  * Parses a value that represents an INSTANT.
- * Accepts a Date, an ISO-8601 string (with or without a zone suffix, both of
- * which the API produces), or epoch milliseconds. Returns null when unusable.
+ * Accepts a Date, an ISO-8601 string (with or without a zone), or epoch ms.
+ * A string with no zone designator is PKT wall clock, matching the backend.
  */
 export const parseInstant = value => {
   if (value === null || value === undefined || value === '') return null;
@@ -51,42 +56,106 @@ export const parseInstant = value => {
 
   if (typeof value === 'string') {
     const trimmed = value.trim();
-
-    // A timestamp with no zone designator is treated as UTC: every instant the
-    // API emits is UTC. ('.NET' serialises without a suffix when the
-    // DateTimeKind is Unspecified, which some of the legacy columns still are.)
     const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
-    const withZone = hasZone
-      ? trimmed
-      : /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(trimmed)
-        ? `${trimmed.replace(' ', 'T')}Z`
-        : trimmed;
 
-    const parsed = new Date(withZone);
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
+    if (hasZone) {
+      const parsed = new Date(trimmed);
+      return Number.isNaN(parsed.getTime()) ? null : parsed;
+    }
+
+    // Zone-less: PKT wall clock, as the backend sends it.
+    const wall = parseWallString(trimmed);
+    return wall ? instantFromWallDate(wall) : null;
   }
 
   return null;
 };
 
-/** The UTC instant shifted into Pakistan wall-clock fields. */
-const pktParts = instant => {
-  const date = instant instanceof Date ? instant : parseInstant(instant);
-  if (!date) return null;
-
-  const shifted = new Date(date.getTime() + APP_UTC_OFFSET_MINUTES * 60 * 1000);
-
-  return {
-    year: shifted.getUTCFullYear(),
-    month: shifted.getUTCMonth(),
-    day: shifted.getUTCDate(),
-    hour: shifted.getUTCHours(),
-    minute: shifted.getUTCMinutes(),
-    second: shifted.getUTCSeconds(),
-  };
+/**
+ * Parses a zone-less "YYYY-MM-DD", "YYYY-MM-DDTHH:mm" or "...:ss" string as a
+ * WALL DATE (local fields = the typed values). Returns null when unusable.
+ */
+export const parseWallString = value => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(value || '').trim());
+  if (!match) return null;
+  const [, y, mo, d, h = '0', mi = '0', s = '0'] = match;
+  const date = new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s), 0);
+  return Number.isNaN(date.getTime()) ? null : date;
 };
 
-const pad = n => String(n).padStart(2, '0');
+/** The PKT wall clock of an instant, as a WALL DATE (local fields = PKT). */
+export const wallDateFromInstant = value => {
+  const instant = parseInstant(value);
+  if (!instant) return null;
+  const shifted = new Date(instant.getTime() + OFFSET_MS);
+  return new Date(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate(),
+    shifted.getUTCHours(),
+    shifted.getUTCMinutes(),
+    shifted.getUTCSeconds(),
+    shifted.getUTCMilliseconds(),
+  );
+};
+
+/** The instant at which a WALL DATE (local fields = PKT) occurs. */
+export const instantFromWallDate = wall => {
+  if (!(wall instanceof Date) || Number.isNaN(wall.getTime())) return null;
+  const utcMs = Date.UTC(
+    wall.getFullYear(),
+    wall.getMonth(),
+    wall.getDate(),
+    wall.getHours(),
+    wall.getMinutes(),
+    wall.getSeconds(),
+    wall.getMilliseconds(),
+  );
+  return new Date(utcMs - OFFSET_MS);
+};
+
+/**
+ * Any value as a WALL DATE: a Date (already wall), a zone-less string (typed
+ * PKT wall clock), or a zoned string/epoch (converted to PKT wall clock).
+ */
+export const toWallDate = value => {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) return parseWallString(trimmed);
+  }
+  return wallDateFromInstant(value);
+};
+
+/** Current PKT wall clock as a WALL DATE. Use instead of new Date(). */
+export const pktNowWall = () => wallDateFromInstant(new Date());
+
+/** Today's PKT calendar date as "YYYY-MM-DD". */
+export const pktTodayString = () => wallDateString(pktNowWall());
+
+/** "YYYY-MM-DD" of a WALL DATE's local fields. */
+export const wallDateString = wall =>
+  `${wall.getFullYear()}-${pad(wall.getMonth() + 1)}-${pad(wall.getDate())}`;
+
+/** "HH:mm:ss" of a WALL DATE's local fields (no zone). */
+export const wallTimeString = wall => `${pad(wall.getHours())}:${pad(wall.getMinutes())}:${pad(wall.getSeconds())}`;
+
+/** "YYYY-MM-DDTHH:mm:ss" of a WALL DATE, with no zone, for API payloads. */
+export const wallDateTimeString = wall => `${wallDateString(wall)}T${wallTimeString(wall)}`;
+
+/** The PKT wall fields of an instant. Shared by the formatters. */
+const pktParts = instant => {
+  const wall = wallDateFromInstant(instant);
+  if (!wall) return null;
+  return {
+    year: wall.getFullYear(),
+    month: wall.getMonth(),
+    day: wall.getDate(),
+    hour: wall.getHours(),
+    minute: wall.getMinutes(),
+    second: wall.getSeconds(),
+  };
+};
 
 const to12Hour = hour => {
   const suffix = hour < 12 ? 'AM' : 'PM';
@@ -94,35 +163,40 @@ const to12Hour = hour => {
   return { value, suffix };
 };
 
-/**
- * "27 Dec 2026, 5:15 PM" — the format the existing screens already use.
- * Returns '' for unusable input so callers can render it directly.
- */
+/** "27 Dec 2026, 5:15 PM" (PKT). '' for unusable input. */
 export const formatPktDateTime = value => {
   const p = pktParts(value);
   if (!p) return '';
-
   const { value: hour, suffix } = to12Hour(p.hour);
-
   return `${p.day} ${MONTHS[p.month]} ${p.year}, ${hour}:${pad(p.minute)} ${suffix}`;
 };
 
-/** "5:15 PM" */
+/** "5:15 PM" (PKT). */
 export const formatPktTime = value => {
   const p = pktParts(value);
   if (!p) return '';
-
   const { value: hour, suffix } = to12Hour(p.hour);
-
   return `${hour}:${pad(p.minute)} ${suffix}`;
 };
 
-/** "27 Dec 2026" */
+/** "27 Dec 2026" (PKT). */
 export const formatPktDate = value => {
   const p = pktParts(value);
   if (!p) return '';
-
   return `${p.day} ${MONTHS[p.month]} ${p.year}`;
+};
+
+/** Formats a WALL DATE's clock as "5:15 PM" without any conversion. */
+export const formatWallTime = wall => {
+  if (!(wall instanceof Date) || Number.isNaN(wall.getTime())) return '';
+  const { value: hour, suffix } = to12Hour(wall.getHours());
+  return `${hour}:${pad(wall.getMinutes())} ${suffix}`;
+};
+
+/** Formats a WALL DATE's date as "27 Dec 2026" without any conversion. */
+export const formatWallDate = wall => {
+  if (!(wall instanceof Date) || Number.isNaN(wall.getTime())) return '';
+  return `${wall.getDate()} ${MONTHS[wall.getMonth()]} ${wall.getFullYear()}`;
 };
 
 /**
@@ -151,20 +225,17 @@ export const formatPktRelative = value => {
 
 /**
  * Milliseconds remaining until an instant (negative when already past).
- * Used by the assignment countdown so it is computed from the server's UTC
- * deadline rather than trusting the phone's frame timing.
+ * Computed from the server's deadline, not the phone's frame timing.
  */
 export const millisUntil = value => {
   const instant = parseInstant(value);
   if (!instant) return 0;
-
   return instant.getTime() - Date.now();
 };
 
 /** Countdown label: "1:59" or "Expired". */
 export const formatCountdown = value => {
   const remaining = millisUntil(value);
-
   if (remaining <= 0) return 'Expired';
 
   const totalSeconds = Math.floor(remaining / 1000);
@@ -173,3 +244,4 @@ export const formatCountdown = value => {
 
   return `${minutes}:${pad(seconds)}`;
 };
+

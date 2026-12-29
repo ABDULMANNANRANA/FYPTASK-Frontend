@@ -1,3 +1,4 @@
+import { wallDateFromInstant } from '../../utils/appTime';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -748,9 +749,9 @@ const TaskPreferences = ({ navigation }) => {
 const formatSavedAt = value => {
   if (!value) return '';
 
-  const date = new Date(value);
+  const date = wallDateFromInstant(value);
 
-  if (Number.isNaN(date.getTime())) return '';
+  if (!date || Number.isNaN(date.getTime())) return '';
 
   const day = `${date.getDate()}`.padStart(2, '0');
 

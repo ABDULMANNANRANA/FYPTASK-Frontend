@@ -1,5 +1,6 @@
 import { apiClient } from '../utils/apiClient';
 import { haversineMeters, formatDistance } from './location';
+import { formatPktTime, parseInstant } from '../utils/appTime';
 
 /**
  * Group Location-Based Attendance — API client + shared helpers.
@@ -221,32 +222,17 @@ export const formatDurationMinutes = minutes => {
   return `${h}h ${m}m`;
 };
 
-/** Server timestamps are UTC ISO strings; display them as local clock time. */
 /**
- * Attendance API timestamps are UTC instants. They may arrive without a
- * timezone designator (SQL Server datetime2 loses DateTimeKind), and
- * `new Date('2026-12-24T06:44:00')` would wrongly parse that as LOCAL
- * time — showing 6:44 AM instead of 11:44 AM in Pakistan (UTC+5).
- * Treat naive ISO date-times from this API as UTC.
+ * Parses an attendance API timestamp (an instant). Values with an offset are
+ * trusted; zone-less values are Pakistan wall clock, matching the backend.
  */
-export const parseAttendanceUtc = value => {
-  if (value instanceof Date) return value;
-  if (typeof value !== 'string') return new Date(value);
-  const trimmed = value.trim();
-  const hasTimezone = /(Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
-  const isDateTime = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(trimmed);
-  return new Date(hasTimezone || !isDateTime ? trimmed : `${trimmed.replace(' ', 'T')}Z`);
-};
+export const parseAttendanceUtc = value => parseInstant(value) ?? new Date(NaN);
 
 export const formatClockTime = value => {
   if (!value) return '—';
   const date = parseAttendanceUtc(value);
   if (Number.isNaN(date.getTime())) return String(value).slice(11, 16);
-  let hours = date.getHours();
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  const suffix = hours >= 12 ? 'PM' : 'AM';
-  hours = hours % 12 === 0 ? 12 : hours % 12;
-  return `${hours}:${minutes} ${suffix}`;
+  return formatPktTime(date);
 };
 
 /** Session wall-clock "HH:mm:ss" (already local — shown verbatim, like task due times). */

@@ -1,3 +1,4 @@
+import { pktNowWall, parseInstant, wallDateFromInstant } from '../../utils/appTime';
 /**
  * NotificationScreen — NOTIFICATION INBOX (FIXED + REDESIGNED)
  * =================================================================
@@ -124,8 +125,8 @@ const relativeTime = value => {
   if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)}m ago`;
   if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)}h ago`;
 
-  const date = new Date(then);
-  const yesterday = new Date();
+  const date = wallDateFromInstant(then);
+  const yesterday = pktNowWall();
   yesterday.setDate(yesterday.getDate() - 1);
   if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
 
@@ -133,11 +134,12 @@ const relativeTime = value => {
   return `${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}`;
 };
 
-const sectionOf = date => {
-  if (!date || !Number.isFinite(date.getTime())) return 'Earlier';
-  const today = new Date();
+const sectionOf = instant => {
+  if (!instant || !Number.isFinite(new Date(instant).getTime())) return 'Earlier';
+  const date = wallDateFromInstant(instant);
+  const today = pktNowWall();
   if (date.toDateString() === today.toDateString()) return 'Today';
-  const yesterday = new Date();
+  const yesterday = pktNowWall();
   yesterday.setDate(yesterday.getDate() - 1);
   if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
   return 'Earlier';
@@ -198,7 +200,7 @@ const NotificationScreen = () => {
         const mapped = rows
           .filter(n => n && (n.type != null || n.senderId != null))
           .map((n, index) => {
-            const sentAt = n.sentAt ? new Date(n.sentAt) : null;
+            const sentAt = n.sentAt ? parseInstant(n.sentAt) : null;
             return {
               id: n.id != null ? String(n.id) : `n-${index}`,
               notificationId: n.id ?? null,

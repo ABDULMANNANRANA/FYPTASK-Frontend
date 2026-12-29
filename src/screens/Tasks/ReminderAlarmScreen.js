@@ -1,3 +1,4 @@
+import { wallDateFromInstant } from '../../utils/appTime';
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -59,8 +60,9 @@ const formatTime12 = value => {
 };
 
 const formatClock = date => {
-  const h = date.getHours();
-  const m = date.getMinutes();
+  const wall = wallDateFromInstant(date) ?? new Date(NaN);
+  const h = wall.getHours();
+  const m = wall.getMinutes();
   const suffix = h >= 12 ? 'PM' : 'AM';
   const hour = h % 12 === 0 ? 12 : h % 12;
   return `${hour}:${String(m).padStart(2, '0')} ${suffix}`;

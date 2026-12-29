@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import PushNotification from 'react-native-push-notification';
 import { apiClient } from './apiClient';
 import { isCurrentRoute, navigate } from '../navigation/navigationRef';
-import { parseTaskDate } from './taskDates';
+import { parseTaskInstant } from './taskDates';
 import {
   advanceWakeAt,
   dateOnlyEvents,
@@ -50,7 +50,7 @@ const isActiveTask = task =>
   !['done', 'completed', 'cancelled'].includes(
     String(task.status || '').toLowerCase(),
   );
-const dueAt = task => parseTaskDate(task.dueDate, task.dueTime).getTime();
+const dueAt = task => parseTaskInstant(task.dueDate, task.dueTime).getTime();
 const fireKey = ({ task, kind, at }) =>
   `${task.id}:${task.dueDate}:${task.dueTime}:${kind}:${at}`;
 const slimTask = task => ({

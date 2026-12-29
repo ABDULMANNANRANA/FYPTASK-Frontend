@@ -1,3 +1,4 @@
+import { formatPktTime } from '../utils/appTime';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -135,10 +136,14 @@ const TaskAssignmentStatusCard = ({ taskId }) => {
     );
   }
 
+  // Once a member holds the task, the assignment is settled. Never offer to
+  // "assign to nearest" again from this card (reassignment is a manual edit).
+  const isAssigned = status?.assignedToUserId != null;
+
   if (!status || status.processStatus == null) {
     // No assignment has ever been started. Only the task creator may see
-    // the "Assign to Nearest Member" button.
-    if (!status?.isTaskCreator) return null;
+    // the "Assign to Nearest Member" button, and only while unassigned.
+    if (!status?.isTaskCreator || isAssigned) return null;
     return (
       <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
         <View style={styles.headerRow}>
@@ -186,6 +191,15 @@ const TaskAssignmentStatusCard = ({ taskId }) => {
 
       {status.canManage ? (
         <>
+          {isAssigned ? (
+            <View style={[styles.assignedBox, { borderColor: '#10B981' }]}>
+              <Icon name="checkmark-circle-outline" size={18} color="#10B981" />
+              <Text style={[styles.assignedText, { color: text }]}>
+                Assigned to {status.assignedToName || 'a group member'}.
+              </Text>
+            </View>
+          ) : null}
+
           {status.currentRecipient ? (
             <View style={styles.currentRow}>
               <Icon name="person-circle-outline" size={20} color={primary} />
@@ -196,10 +210,7 @@ const TaskAssignmentStatusCard = ({ taskId }) => {
                 </Text>
                 <Text style={[styles.currentMeta, { color: muted }]}>
                   {formatAssignmentDistance(status.currentRecipient.distanceInMeters)} · deadline{' '}
-                  {new Date(status.currentRecipient.responseDeadline).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+                  {formatPktTime(status.currentRecipient.responseDeadline)}
                 </Text>
               </View>
               <RequestStatusBadge status={status.currentRecipient.requestStatus} isDark={isDark} />
@@ -238,7 +249,7 @@ const TaskAssignmentStatusCard = ({ taskId }) => {
             </View>
           ) : null}
 
-          {status.processStatus !== 'Pending' ? (
+          {status.processStatus !== 'Pending' && !isAssigned ? (
             <View style={styles.restartBlock}>
               <View style={styles.retryRow}>
                 <Text style={[styles.retryLabel, { color: muted }]}>Retry declined members</Text>
@@ -291,6 +302,16 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   exhaustedText: { flex: 1, fontSize: 12, lineHeight: 18, fontWeight: '600' },
+  assignedBox: {
+    flexDirection: 'row',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 8,
+    alignItems: 'center',
+  },
+  assignedText: { flex: 1, fontSize: 13, fontWeight: '700' },
   restartBlock: { marginTop: 12, gap: 8 },
   retryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   retryLabel: { fontSize: 13 },

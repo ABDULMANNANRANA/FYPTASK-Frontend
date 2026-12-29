@@ -1,3 +1,4 @@
+import { pktNowWall, toWallDate, wallDateTimeString } from '../../utils/appTime';
 import React, { useState, useEffect } from 'react';
 import {
   SafeAreaView,
@@ -54,7 +55,7 @@ const EditTaskNonTimeBased = ({ navigation, route }) => {
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [date, setDate] = useState(new Date());
+  const [date, setDate] = useState(() => pktNowWall());
   const [showDate, setShowDate] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -67,7 +68,7 @@ const EditTaskNonTimeBased = ({ navigation, route }) => {
       setDescription(task.description || '');
 
       if (task.dueDate) {
-        const parsedDate = new Date(task.dueDate);
+        const parsedDate = toWallDate(task.dueDate) ?? new Date(NaN);
 
         if (!isNaN(parsedDate.getTime())) {
           setDate(parsedDate);
@@ -205,7 +206,7 @@ const EditTaskNonTimeBased = ({ navigation, route }) => {
         ...task,
         title,
         description,
-        dueDate: date.toISOString(),
+        dueDate: wallDateTimeString(date),
       },
     });
   };

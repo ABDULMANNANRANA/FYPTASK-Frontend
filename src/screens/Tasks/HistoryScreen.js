@@ -1,3 +1,4 @@
+import { formatWallDate, toWallDate } from '../../utils/appTime';
 import React, { useState, useCallback } from 'react';
 
 import {
@@ -304,10 +305,10 @@ const HistoryScreen = ({ navigation, route }) => {
     let formattedDate = dueDate;
 
     try {
-      const date = new Date(dueDate);
+      const date = toWallDate(dueDate);
 
       if (!Number.isNaN(date.getTime())) {
-        formattedDate = date.toLocaleDateString();
+        formattedDate = formatWallDate(date);
       }
     } catch (error) {
       formattedDate = dueDate;

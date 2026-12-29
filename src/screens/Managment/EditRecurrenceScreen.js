@@ -1,3 +1,4 @@
+import { pktNowWall } from '../../utils/appTime';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -91,7 +92,7 @@ const EditRecurrenceScreen = ({ navigation, route }) => {
 
       setSeries(response.data);
       setRecurrence(
-        recurrenceStateFromApi(response.data, new Date())
+        recurrenceStateFromApi(response.data, pktNowWall())
       );
     } catch (failure) {
       setError(failure.message || 'Recurring task could not be loaded.');
@@ -309,7 +310,7 @@ const EditRecurrenceScreen = ({ navigation, route }) => {
             {/* ---------------- the rule ---------------- */}
             {canManage ? (
               <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
-                <RecurrencePicker value={recurrence} onChange={setRecurrence} date={new Date()} />
+                <RecurrencePicker value={recurrence} onChange={setRecurrence} date={pktNowWall()} />
 
                 <TouchableOpacity
                   testID="save-recurrence"

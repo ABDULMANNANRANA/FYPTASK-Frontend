@@ -1,3 +1,4 @@
+import { formatPktDateTime } from '../../utils/appTime';
 import React, { useState, useEffect } from "react";
 import {
   SafeAreaView,
@@ -400,7 +401,7 @@ const AddMember = ({ navigation, route }) => {
           isTemporary ? "Temporary Member Added" : "Success",
           isTemporary
             ? `${addedName} can join the group until ` +
-              `${new Date(data?.data?.expiresAtUtc || Date.now()).toLocaleString()}. ` +
+              `${formatPktDateTime(data?.data?.expiresAtUtc || Date.now())}. ` +
               "They are removed automatically."
             : `${addedName} added successfully.`
         );

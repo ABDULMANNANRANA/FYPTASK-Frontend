@@ -1,3 +1,4 @@
+import { pktNowWall } from '../utils/appTime';
 import { apiClient } from '../utils/apiClient';
 
 const pad2 = n => String(n).padStart(2, '0');
@@ -56,7 +57,7 @@ export const buildReportHtml = report => {
   const tasks = Array.isArray(report.tasks) ? report.tasks : [];
   const generatedAt = report.generatedAt
     ? String(report.generatedAt).replace('T', ' ').slice(0, 16)
-    : toDateString(new Date());
+    : toDateString(pktNowWall());
 
   const rowsHtml = tasks
     .map((t, index) => {
@@ -268,7 +269,7 @@ export const buildReportPdfString = report => {
   const tasks = Array.isArray(report.tasks) ? report.tasks : [];
   const generatedAt = report.generatedAt
     ? String(report.generatedAt).replace('T', ' ').slice(0, 16)
-    : toDateString(new Date());
+    : toDateString(pktNowWall());
   const dateRange = `${String(report.startDate).slice(0, 10)} to ${String(
     report.endDate,
   ).slice(0, 10)}`;

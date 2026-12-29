@@ -1,3 +1,4 @@
+import { pktNowWall, pktTodayString, toWallDate, wallDateTimeString, formatWallTime } from '../utils/appTime';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StatusBar,
   StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -27,8 +28,8 @@ const MODES = [
   { key: 'location', label: 'Location Based', screen: 'AddTaskLocationBased', icon: 'location-outline' },
 ];
 const initialDate = value => {
-  const date = value ? new Date(value) : new Date();
-  if (Number.isNaN(date.getTime())) return new Date();
+  const date = value ? toWallDate(value) ?? new Date(NaN) : pktNowWall();
+  if (Number.isNaN(date.getTime())) return pktNowWall();
   date.setSeconds(0, 0);
   return date;
 };
@@ -37,7 +38,7 @@ const initialDate = value => {
 // user finished typing, so it expired instantly and vanished from the
 // dashboard. A draft (mode switch / edit) keeps its chosen values above.
 const defaultDueDateTime = () => {
-  const date = new Date();
+  const date = pktNowWall();
   date.setSeconds(0, 0);
   date.setHours(date.getHours() + 1);
   return date;
@@ -191,7 +192,7 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       setIsGroupArrival(false);
       setRequiredMemberIds([]);
     }
-    navigation.replace(next.screen, { draft: { title, description, date: date.toISOString(),
+    navigation.replace(next.screen, { draft: { title, description, date: wallDateTimeString(date),
       priority, recipientKey: recipients.selectedKey, geofence, mentionedUserIds,
       isGroupArrival: next.key === 'location' && isGroupArrival,
       requiredMemberIds: next.key === 'location' ? requiredMemberIds : [], destinationName, destinationAddress,
@@ -228,7 +229,7 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       Alert.alert('Due time has passed', 'Please choose a future date and time for this time-based task.');
       return;
     }
-    if (!isTimeBased && dateOnlyString(date) < dateOnlyString(new Date())) {
+    if (!isTimeBased && dateOnlyString(date) < pktTodayString()) {
       Alert.alert('Due date has passed', 'Please choose today or a future date for this task.');
       return;
     }
@@ -368,12 +369,12 @@ const AddTaskForm = ({ navigation, route, mode }) => {
               <TouchableOpacity accessibilityLabel="Choose due time" disabled={locked} onPress={() => setPicker('time')}
                 style={[styles.dateField, { backgroundColor: input, borderColor: border }]}>
                 <Icon name="time-outline" size={20} color={primary} /><Text style={[styles.dateText, { color: text }]}>
-                  {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
+                  {formatWallTime(date)}</Text>
               </TouchableOpacity>
             </> : null}
             {isTimeBased && date.getTime() <= Date.now() ? (
               <Text style={[styles.helper, { color: '#DC2626' }]}>This due time has already passed — please choose a future time.</Text>
-            ) : !isTimeBased && dateOnlyString(date) < dateOnlyString(new Date()) ? (
+            ) : !isTimeBased && dateOnlyString(date) < pktTodayString() ? (
               <Text style={[styles.helper, { color: '#DC2626' }]}>This due date has already passed — please choose today or a future date.</Text>
             ) : null}
             {picker ? <View>

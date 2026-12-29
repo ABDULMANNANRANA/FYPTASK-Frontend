@@ -1,3 +1,4 @@
+import { pktNowWall, pktTodayString, instantFromWallDate, APP_UTC_OFFSET_MINUTES } from '../../utils/appTime';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -80,23 +81,23 @@ const CreateAttendanceSessionScreen = ({ navigation, route }) => {
       const parsed = new Date(`${editing.attendanceDate}T00:00:00`);
       if (!Number.isNaN(parsed.getTime())) return parsed;
     }
-    return new Date();
+    return pktNowWall();
   });
   const [startTime, setStartTime] = useState(() => {
     if (editing?.startTime) {
-      const parsed = new Date(`${editing.attendanceDate || dateOnlyString(new Date())}T${editing.startTime}`);
+      const parsed = new Date(`${editing.attendanceDate || pktTodayString()}T${editing.startTime}`);
       if (!Number.isNaN(parsed.getTime())) return parsed;
     }
-    const next = new Date();
+    const next = pktNowWall();
     next.setMinutes(next.getMinutes() >= 30 ? 60 : 30, 0, 0);
     return next;
   });
   const [endTime, setEndTime] = useState(() => {
     if (editing?.endTime) {
-      const parsed = new Date(`${editing.attendanceDate || dateOnlyString(new Date())}T${editing.endTime}`);
+      const parsed = new Date(`${editing.attendanceDate || pktTodayString()}T${editing.endTime}`);
       if (!Number.isNaN(parsed.getTime())) return parsed;
     }
-    const end = new Date();
+    const end = pktNowWall();
     end.setMinutes(end.getMinutes() >= 30 ? 60 : 30, 0, 0);
     end.setHours(end.getHours() + 2);
     return end;
@@ -219,7 +220,7 @@ const CreateAttendanceSessionScreen = ({ navigation, route }) => {
     if (!isEdit && selectedIds.length === 0) return 'Select at least one group member for this session.';
     const endDate = new Date(date);
     endDate.setHours(endTime.getHours(), endTime.getMinutes(), 0, 0);
-    if (!isEdit && endDate.getTime() <= Date.now()) return 'This session would already have ended. Choose a future date/time.';
+    if (!isEdit && instantFromWallDate(endDate).getTime() <= Date.now()) return 'This session would already have ended. Choose a future date/time.';
     return null;
   };
 
@@ -243,7 +244,7 @@ const CreateAttendanceSessionScreen = ({ navigation, route }) => {
       endTime: timeString(endTime),
       lateGraceMinutes: Number(lateGrace),
       earlyDepartureGraceMinutes: Number(earlyGrace),
-      utcOffsetMinutes: -new Date().getTimezoneOffset(),
+      utcOffsetMinutes: APP_UTC_OFFSET_MINUTES,
       memberUserIds: selectedIds,
     };
     try {

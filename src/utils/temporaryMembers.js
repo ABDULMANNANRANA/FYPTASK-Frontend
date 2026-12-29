@@ -7,14 +7,11 @@
  *   * render the countdown the server already computed,
  *   * pick a colour that matches the rest of this app's badge language.
  *
- * Timezone rule: expiresAtUtc from the API is UTC, but the API serialises it
- * WITHOUT a trailing "Z" (System.Text.Json on a DateTime with Kind=Utc omits
- * the offset). `new Date("2026-12-07T10:00:00")` is therefore parsed as LOCAL
- * time, which would be wrong by the UTC offset.
- *
- * `parseUtcInstant` fixes that by appending "Z" when the string carries no
- * offset of its own. Every date in this file goes through it.
+ * Timezone rule: API instants are Pakistan time (+05:00). Every date in this
+ * file goes through parseUtcInstant (appTime.parseInstant).
  */
+
+import { formatPktDateTime, parseInstant } from './appTime';
 
 export const TEMPORARY_WINDOW_HOURS = 24;
 
@@ -23,33 +20,10 @@ export const TEMPORARY_WINDOW_HOURS = 24;
 // ---------------------------------------------------------------------------
 
 /**
- * Parse an API timestamp that is known to be UTC.
- * Tolerates: missing milliseconds, missing "Z", a full ISO offset,
- * a numeric epoch, and a Date instance.
+ * Parse an API timestamp (an instant). Values with an offset are trusted;
+ * zone-less values are Pakistan wall clock, matching the backend.
  */
-export const parseUtcInstant = value => {
-  if (value === null || value === undefined || value === '') {
-    return null;
-  }
-
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value;
-  }
-
-  if (typeof value === 'number') {
-    const fromEpoch = new Date(value);
-    return Number.isNaN(fromEpoch.getTime()) ? null : fromEpoch;
-  }
-
-  const raw = String(value).trim();
-
-  // Already carries a zone designator (Z or +05:00 / -07:00) -> trust it.
-  const hasZone = /[zZ]$/.test(raw) || /[+-]\d{2}:?\d{2}$/.test(raw);
-
-  const parsed = new Date(hasZone ? raw : `${raw}Z`);
-
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
+export const parseUtcInstant = value => parseInstant(value);
 
 // ---------------------------------------------------------------------------
 // Countdown
@@ -101,7 +75,7 @@ export const formatRemaining = (expiresAtUtc, now = Date.now()) => {
 export const formatExpiry = expiresAtUtc => {
   const expiry = parseUtcInstant(expiresAtUtc);
 
-  return expiry ? expiry.toLocaleString() : '';
+  return expiry ? formatPktDateTime(expiry) : '';
 };
 
 // ---------------------------------------------------------------------------

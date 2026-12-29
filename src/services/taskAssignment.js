@@ -1,3 +1,4 @@
+import { parseInstant } from '../utils/appTime';
 import { apiClient } from '../utils/apiClient';
 
 // ============================================================
@@ -73,7 +74,7 @@ export const formatAssignmentDistance = meters => {
 /** Seconds left before the persisted server deadline (backend is the authority). */
 export const secondsUntilDeadline = deadline => {
   if (!deadline) return 0;
-  const at = new Date(deadline).getTime();
+  const at = parseInstant(deadline)?.getTime() ?? NaN;
   if (!Number.isFinite(at)) return 0;
   return Math.max(0, Math.round((at - Date.now()) / 1000));
 };
@@ -125,5 +126,5 @@ export const findMyPendingRequest = async requestId => {
     return pending.find(row => row.requestId === Number(requestId)) || null;
   }
   return pending
-    .sort((a, b) => new Date(b.offeredAt) - new Date(a.offeredAt))[0] || null;
+    .sort((a, b) => (parseInstant(b.offeredAt)?.getTime() ?? 0) - (parseInstant(a.offeredAt)?.getTime() ?? 0))[0] || null;
 };

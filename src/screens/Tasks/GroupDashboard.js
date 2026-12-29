@@ -1,3 +1,4 @@
+import { formatPktDateTime } from '../../utils/appTime';
 import React, {
   useCallback,
   useEffect,
@@ -556,7 +557,7 @@ const GroupDashboard = ({ navigation, route }) => {
               item?.senderName || 'Group Member',
             taskTitle: item?.taskTitle || '',
             time: item?.sentAt
-              ? new Date(item.sentAt).toLocaleString()
+              ? formatPktDateTime(item.sentAt)
               : 'Just now',
           })),
         );

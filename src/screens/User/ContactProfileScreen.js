@@ -1,3 +1,4 @@
+import { formatPktDate, parseInstant } from '../../utils/appTime';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -418,17 +419,13 @@ const InfoRow = ({ icon, label, value, text, muted, border, last = false }) => (
 const formatDate = value => {
   if (!value) return 'Not available';
 
-  const date = new Date(value);
+  const date = parseInstant(value);
 
-  if (Number.isNaN(date.getTime())) {
+  if (!date) {
     return String(value);
   }
 
-  return date.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  return formatPktDate(date);
 };
 
 const styles = StyleSheet.create({

@@ -1,3 +1,4 @@
+import { pktNowWall, wallDateFromInstant } from '../utils/appTime';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -64,28 +65,26 @@ const formatTimeOfDay = date => {
 };
 
 // "Today, 10:30 AM" / "Yesterday, 9:05 PM" / "12 Oct 2026, 11:15 AM".
-// The server stores server-local time without a zone suffix, which
-// JS parses as device-local time — the same convention the
-// notification inbox already uses for sentAt.
+// Timestamps are instants (Pakistan time from the API). Shown in PKT.
 const formatCommentTime = value => {
   if (!value) {
     return '';
   }
 
-  const date = new Date(value);
+  const date = wallDateFromInstant(value) ?? new Date(NaN);
 
   if (!Number.isFinite(date.getTime())) {
     return String(value);
   }
 
   const time = formatTimeOfDay(date);
-  const today = new Date();
+  const today = pktNowWall();
 
   if (date.toDateString() === today.toDateString()) {
     return `Today, ${time}`;
   }
 
-  const yesterday = new Date();
+  const yesterday = pktNowWall();
   yesterday.setDate(yesterday.getDate() - 1);
 
   if (date.toDateString() === yesterday.toDateString()) {

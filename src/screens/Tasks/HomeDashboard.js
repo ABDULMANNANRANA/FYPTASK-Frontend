@@ -17,6 +17,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useFocusEffect } from '@react-navigation/native';
 import { BASE_URL } from '../../config/api';
 import { startSelfTaskReminders } from '../../utils/reminderScheduler';
+import { parseTaskInstant } from '../../utils/taskDates';
 import { BlockedTaskBadge } from '../../components/TaskDependenciesCard';
 import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
 import { taskPriorityMeta } from '../../utils/taskPriority';
@@ -409,11 +410,7 @@ const HomeDashboard = ({ navigation }) => {
           return;
         }
 
-        const taskDateTimeStr =
-          `${task.dueDate}T${task.dueTime}:00`;
-
-        const taskDate =
-          new Date(taskDateTimeStr);
+        const taskDate = parseTaskInstant(task.dueDate, task.dueTime);
 
         const nowTime = new Date();
 

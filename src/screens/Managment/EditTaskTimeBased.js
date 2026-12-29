@@ -1,3 +1,4 @@
+import { pktNowWall, toWallDate, wallDateTimeString, formatWallTime } from '../../utils/appTime';
 import React, { useState, useEffect } from 'react';
 import {
   SafeAreaView,
@@ -51,7 +52,7 @@ const EditTaskTimeBased = ({ navigation, route }) => {
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [date, setDate] = useState(new Date());
+  const [date, setDate] = useState(() => pktNowWall());
 
   const [showDate, setShowDate] = useState(false);
   const [showTime, setShowTime] = useState(false);
@@ -67,15 +68,15 @@ const EditTaskTimeBased = ({ navigation, route }) => {
       setDescription(task.description || '');
 
       if (task.dueDate) {
-        const parsedDate = new Date(task.dueDate);
+        const parsedDate = toWallDate(task.dueDate) ?? new Date(NaN);
 
         if (!isNaN(parsedDate.getTime())) {
           setDate(parsedDate);
         } else {
-          setDate(new Date());
+          setDate(pktNowWall());
         }
       } else {
-        setDate(new Date());
+        setDate(pktNowWall());
       }
     }
   }, [task]);
@@ -291,7 +292,7 @@ const EditTaskTimeBased = ({ navigation, route }) => {
         ...task,
         title,
         description,
-        dueDate: date.toISOString(),
+        dueDate: wallDateTimeString(date),
       },
     });
   };
@@ -561,7 +562,7 @@ const EditTaskTimeBased = ({ navigation, route }) => {
                 { color: textColor },
               ]}
             >
-              {date.toDateString()}  •  {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {date.toDateString()}  •  {formatWallTime(date)}
             </Text>
           </View>
 

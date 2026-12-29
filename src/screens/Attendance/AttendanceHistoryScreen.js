@@ -1,3 +1,4 @@
+import { pktNowWall } from '../../utils/appTime';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -270,7 +271,7 @@ const AttendanceHistoryScreen = ({ navigation, route }) => {
         {picker && (
           <View style={styles.pickerWrap}>
             <DateTimePicker
-              value={(picker === 'from' ? dateFrom : dateTo) || new Date()}
+              value={(picker === 'from' ? dateFrom : dateTo) || pktNowWall()}
               mode="date"
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
               onChange={onPickerChange(picker)}

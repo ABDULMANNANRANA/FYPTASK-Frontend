@@ -1,3 +1,4 @@
+import { formatPktTime } from '../../utils/appTime';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -988,13 +989,7 @@ const GroupArrivalScreen = ({ navigation, route }) => {
 
 // ---------------------------------------------------------------- formatting
 
-const formatClock = iso => {
-  const parsed = Date.parse(iso);
-
-  return Number.isNaN(parsed)
-    ? ''
-    : new Date(parsed).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-};
+const formatClock = iso => formatPktTime(iso);
 
 const formatDue = (date, time) => {
   if (!date) {

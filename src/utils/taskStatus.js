@@ -1,5 +1,6 @@
 // Shared status rules for the Group Dashboard and Group History screens.
-import { dateOnlyString, parseTaskDate } from './taskDates';
+import { dateOnlyString, parseTaskInstant } from './taskDates';
+import { wallDateFromInstant } from './appTime';
 
 const normalizeStatus = status => String(status ?? '').trim().toLowerCase();
 
@@ -32,8 +33,8 @@ export const isExpiredTask = (task, now = new Date()) => {
   }
 
   if (!task.dueTime) {
-    return String(task.dueDate).slice(0, 10) < dateOnlyString(now);
+    return String(task.dueDate).slice(0, 10) < dateOnlyString(wallDateFromInstant(now));
   }
 
-  return parseTaskDate(task.dueDate, task.dueTime).getTime() < now.getTime();
+  return parseTaskInstant(task.dueDate, task.dueTime).getTime() < now.getTime();
 };

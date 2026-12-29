@@ -1,3 +1,4 @@
+import { pktNowWall } from '../../utils/appTime';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -40,11 +41,11 @@ const ExportReportsScreen = ({ navigation }) => {
   const [loadingGroups, setLoadingGroups] = useState(false);
 
   const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
+    const d = pktNowWall();
     d.setDate(d.getDate() - 30);
     return d;
   });
-  const [endDate, setEndDate] = useState(() => new Date());
+  const [endDate, setEndDate] = useState(() => pktNowWall());
   const [showStartPicker, setShowStartPicker] = useState(false);
   const [showEndPicker, setShowEndPicker] = useState(false);
 

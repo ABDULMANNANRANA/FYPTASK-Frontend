@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { parseTaskDate } from './taskDates';
+import { parseTaskInstant } from './taskDates';
+import { instantFromWallDate, wallDateFromInstant } from './appTime';
 
 export const DATE_ONLY_SNOOZE_OPTIONS = [30, 60, 120, 180];
 const keyFor = userId => `@date_only_reminders_v1:${userId}`;
@@ -106,20 +107,20 @@ export const dateOnlyEvents = (
   days = 3,
 ) => {
   if (!isDateOnlyTask(task) || !task.dueDate) return [];
-  const due = parseTaskDate(task.dueDate).getTime();
+  const due = parseTaskInstant(task.dueDate).getTime();
   if (!Number.isFinite(due)) return [];
   const wakeAt = dateOnlyWakeAt(task, preferences);
   const events = [];
   if (wakeAt && wakeAt >= now - 15 * 60000)
     events.push({ task, kind: 'date-only', at: wakeAt });
-  const firstDay = new Date(now);
+  const firstDay = wallDateFromInstant(now);
   firstDay.setHours(0, 0, 0, 0);
   for (let day = 0; day < days; day++) {
     for (let hour = 0; hour < 24; hour += 3) {
       const slot = new Date(firstDay);
       slot.setDate(slot.getDate() + day);
       slot.setHours(hour, 0, 0, 0);
-      const at = slot.getTime();
+      const at = instantFromWallDate(slot).getTime();
       if (at >= due && at >= now - 15 * 60000 && (!wakeAt || at > wakeAt))
         events.push({ task, kind: 'date-only', at });
     }
