@@ -831,12 +831,30 @@ const AddMember = ({ navigation, route }) => {
                 </Text>
               </View>
             ) : (
-              contacts.map((contact, idx) => (
-                <View
+              contacts.map((contact, idx) => {
+                // A contact counts as selected once its name + phone are
+                // sitting in the form above (set by tapping the row), so
+                // the check mark below always reflects the current form.
+                const isSelectedContact =
+                  phoneNumber.trim() !== "" &&
+                  contact.name === memberName.trim() &&
+                  contact.phone === phoneNumber.trim();
+                return (
+                <TouchableOpacity
                   key={contact.id}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add ${contact.name} to this group`}
+                  onPress={() => {
+                    setMemberName(contact.name);
+                    setPhoneNumber(contact.phone || "");
+                  }}
                   style={[
                     styles.contactRow,
                     idx !== contacts.length - 1 && styles.contactRowBorder,
+                    isSelectedContact && {
+                      backgroundColor: "rgba(37,99,235,0.08)",
+                    },
                   ]}
                 >
                   {/* AVATAR */}
@@ -903,8 +921,20 @@ const AddMember = ({ navigation, route }) => {
                       {contact.isRegistered ? "Registered" : "External"}
                     </Text>
                   </View>
-                </View>
-              ))
+
+                  {/* SELECTED CHECK — shown once this contact's name and
+                      phone are in the form, ready for ADD MEMBER above. */}
+                  {isSelectedContact ? (
+                    <Icon
+                      name="checkmark-circle"
+                      size={22}
+                      color="#16A34A"
+                      style={{ marginLeft: 8 }}
+                    />
+                  ) : null}
+                </TouchableOpacity>
+                );
+              })
             )}
           </View>
         )}

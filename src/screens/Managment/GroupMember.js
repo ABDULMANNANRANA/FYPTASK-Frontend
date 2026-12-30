@@ -59,6 +59,8 @@ const GroupMembersScreen = ({ navigation, route }) => {
       phone: member.phone,
       role: member.role,
       isRegistered: member.isRegistered,
+      isTemporary: member.isTemporary,
+      expiresAtUtc: member.expiresAtUtc,
       addedAt: member.addedAt,
     },
     groupId,

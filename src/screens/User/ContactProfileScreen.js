@@ -50,11 +50,16 @@ const ContactProfileScreen = ({ navigation, route }) => {
     ? !!source?.isRegistered
     : !!source?.contactUserId;
   const phoneEditable = !isRegistered;
+  // Temporary (guest) members are external/registered AND temporary —
+  // the temporary half must stay visible here, like the Guest chip on
+  // the members list card.
+  const isTemporaryMember = isMember && !!source?.isTemporary;
 
   const [name, setName] = useState(source?.name || '');
   const [phone, setPhone] = useState(source?.phone || '');
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [error, setError] = useState('');
 
   const text = theme.text || '#0F172A';
@@ -67,7 +72,9 @@ const ContactProfileScreen = ({ navigation, route }) => {
 
   const title = isMember ? 'Member info' : 'Contact info';
   const typeLabel = isMember
-    ? (isRegistered ? 'Registered app user' : 'External member')
+    ? (isTemporaryMember
+        ? (isRegistered ? 'Temporary guest' : 'Temporary guest · External')
+        : (isRegistered ? 'Registered app user' : 'External member'))
     : (isRegistered ? 'Registered app user' : 'Saved contact');
 
   if (!source) {
@@ -168,6 +175,44 @@ const ContactProfileScreen = ({ navigation, route }) => {
     Linking.openURL(`tel:${number}`).catch(() => {
       Alert.alert('Unable to call', 'This device cannot place phone calls.');
     });
+  };
+
+  // Member info only: remove this member from the group. Same member
+  // route the edit (PUT) above already uses, with DELETE.
+  const removeMember = () => {
+    if (removing) return;
+
+    Alert.alert(
+      'Remove member?',
+      `${name || 'This member'} will be removed from ${groupName || 'this group'}. This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            setRemoving(true);
+            try {
+              // Temporary guests go through their own existing endpoint;
+              // permanent members through the group member route above.
+              const endpoint = source?.isTemporary
+                ? `/Managment/${groupId}/members/temporary/${source.id}`
+                : `/Managment/group/${groupId}/members/${source.id}`;
+              await apiClient(endpoint, { method: 'DELETE' });
+              Alert.alert(
+                'Member removed',
+                `${name || 'Member'} has been removed from ${groupName || 'the group'}.`,
+                [{ text: 'OK', onPress: () => navigation.goBack() }]
+              );
+            } catch (failure) {
+              Alert.alert('Error', failure?.message || 'Could not remove the member.');
+            } finally {
+              setRemoving(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const initial = String(name || '?').trim().charAt(0).toUpperCase() || '?';
@@ -300,8 +345,19 @@ const ContactProfileScreen = ({ navigation, route }) => {
                     text={text}
                     muted={muted}
                     border={border}
-                    last
+                    last={!isTemporaryMember}
                   />
+                  {isTemporaryMember ? (
+                    <InfoRow
+                      icon="time-outline"
+                      label="Expires"
+                      value={formatDate(source?.expiresAtUtc)}
+                      text={text}
+                      muted={muted}
+                      border={border}
+                      last
+                    />
+                  ) : null}
                 </>
               ) : (
                 <InfoRow
@@ -395,6 +451,30 @@ const ContactProfileScreen = ({ navigation, route }) => {
               </TouchableOpacity>
             </View>
           )}
+
+          {/* Member info only: remove this member from the group. */}
+          {!editing && isMember && source?.id && groupId ? (
+            <TouchableOpacity
+              testID="remove-member"
+              accessibilityRole="button"
+              accessibilityLabel={`Remove ${name} from group`}
+              disabled={removing}
+              onPress={removeMember}
+              style={[
+                styles.removeButton,
+                { borderColor: border, opacity: removing ? 0.7 : 1 },
+              ]}
+            >
+              {removing ? (
+                <ActivityIndicator color="#DC2626" />
+              ) : (
+                <>
+                  <Icon name="person-remove-outline" size={18} color="#DC2626" />
+                  <Text style={styles.removeText}>REMOVE FROM GROUP</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -548,6 +628,22 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   cancelText: { fontSize: 13, fontWeight: '700' },
+  removeButton: {
+    minHeight: 50,
+    borderRadius: 25,
+    borderWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 14,
+  },
+  removeText: {
+    color: '#DC2626',
+    fontWeight: '800',
+    fontSize: 13,
+    letterSpacing: 0.5,
+    marginLeft: 8,
+  },
   missing: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30 },
   missingText: { fontSize: 14, marginTop: 14, textAlign: 'center' },
   missingAction: { fontSize: 14, fontWeight: '800', marginTop: 18 },

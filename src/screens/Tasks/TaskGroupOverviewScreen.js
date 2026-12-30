@@ -276,6 +276,13 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
     currentUserId != null &&
     String(assignedTo) === String(currentUserId);
   const pickedByOther = assignedTo != null && currentUserId != null && !pickedByMe;
+  // Delete is creator-only (same rule the backend enforces): group members
+  // — including the assigned member — do not get the delete buttons.
+  const taskCreatedBy = task?.createdBy ?? task?.CreatedBy ?? null;
+  const canDeleteTask =
+    taskCreatedBy == null ||
+    !currentUserId ||
+    String(taskCreatedBy) === String(currentUserId);
   const picked = assignedTo != null;
   const mentionedByMe = currentUserId != null &&
     (Array.isArray(task?.mentions) ? task.mentions : []).some(mention => {
@@ -566,15 +573,19 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
           </Text>
         </View>
 
-        <TouchableOpacity
-          style={styles.headerBtn}
-          onPress={DeleteTask}
-          disabled={busy}
-          activeOpacity={0.75}
-          accessibilityLabel="Delete task"
-        >
-          <Icon name="trash-outline" size={19} color="#FCA5A5" />
-        </TouchableOpacity>
+        {canDeleteTask ? (
+          <TouchableOpacity
+            style={styles.headerBtn}
+            onPress={DeleteTask}
+            disabled={busy}
+            activeOpacity={0.75}
+            accessibilityLabel="Delete task"
+          >
+            <Icon name="trash-outline" size={19} color="#FCA5A5" />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.headerBtn} />
+        )}
       </View>
 
       <ScrollView
@@ -983,22 +994,24 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
           ) : null}
         </View>
 
-        {/* ---------- Danger zone ---------- */}
-        <TouchableOpacity
-          style={[styles.deleteBtn, { backgroundColor: colors.dangerSoft }]}
-          onPress={DeleteTask}
-          disabled={busy}
-          activeOpacity={0.85}
-        >
-          {action === 'delete' ? (
-            <ActivityIndicator size="small" color={colors.danger} />
-          ) : (
-            <>
-              <Icon name="trash-outline" size={17} color={colors.danger} />
-              <Text style={[styles.deleteText, { color: colors.danger }]}>DELETE TASK</Text>
-            </>
-          )}
-        </TouchableOpacity>
+        {/* ---------- Danger zone (creator only) ---------- */}
+        {canDeleteTask ? (
+          <TouchableOpacity
+            style={[styles.deleteBtn, { backgroundColor: colors.dangerSoft }]}
+            onPress={DeleteTask}
+            disabled={busy}
+            activeOpacity={0.85}
+          >
+            {action === 'delete' ? (
+              <ActivityIndicator size="small" color={colors.danger} />
+            ) : (
+              <>
+                <Icon name="trash-outline" size={17} color={colors.danger} />
+                <Text style={[styles.deleteText, { color: colors.danger }]}>DELETE TASK</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        ) : null}
 
         <View style={{ height: 26 }} />
       </ScrollView>

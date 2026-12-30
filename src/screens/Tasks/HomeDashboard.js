@@ -62,6 +62,12 @@ const HomeDashboard = ({ navigation }) => {
   const [loading, setLoading] = useState(false);
   const [groups, setGroups] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  // Delete is creator-only (same rule the backend enforces), so the
+  // trash button is hidden on tasks created by someone else.
+  const [currentUserId, setCurrentUserId] = useState(null);
+  useEffect(() => {
+    AsyncStorage.getItem('userId').then(setCurrentUserId).catch(() => {});
+  }, []);
 
   // ============================================================
   // UNREAD NOTIFICATION COUNT (badge on the bell icon)
@@ -1383,27 +1389,31 @@ const HomeDashboard = ({ navigation }) => {
                   />
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  style={styles.actionBtn}
-                  onPress={e => {
-                    e.stopPropagation?.();
-                    handleDeleteTask(
-                      task.id
-                    );
-                  }}
-                  hitSlop={{
-                    top: 8,
-                    bottom: 8,
-                    left: 8,
-                    right: 8,
-                  }}
-                >
-                  <Icon
-                    name="trash-outline"
-                    size={18}
-                    color="#EF4444"
-                  />
-                </TouchableOpacity>
+                {(!task.createdBy ||
+                  !currentUserId ||
+                  String(task.createdBy) === String(currentUserId)) && (
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={e => {
+                      e.stopPropagation?.();
+                      handleDeleteTask(
+                        task.id
+                      );
+                    }}
+                    hitSlop={{
+                      top: 8,
+                      bottom: 8,
+                      left: 8,
+                      right: 8,
+                    }}
+                  >
+                    <Icon
+                      name="trash-outline"
+                      size={18}
+                      color="#EF4444"
+                    />
+                  </TouchableOpacity>
+                )}
 
                 <TouchableOpacity
                   style={[
