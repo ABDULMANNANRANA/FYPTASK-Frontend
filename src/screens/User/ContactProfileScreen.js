@@ -19,6 +19,8 @@ import Icon from '@react-native-vector-icons/ionicons';
 
 import { useTheme } from '../../context/ThemeContext';
 import { apiClient } from '../../utils/apiClient';
+import { useVipUserIds } from '../../hooks/useVipUserIds';
+import VipBadge from '../../components/VipBadge';
 
 /**
  * WhatsApp-style profile screen.
@@ -45,6 +47,9 @@ const ContactProfileScreen = ({ navigation, route }) => {
 
   const isMember = !!member;
   const source = isMember ? member : contact;
+  const { vipUserIds } = useVipUserIds();
+  const sourceUserId = isMember ? source?.userId : source?.contactUserId;
+  const isVip = !!sourceUserId && vipUserIds.has(sourceUserId);
 
   const isRegistered = isMember
     ? !!source?.isRegistered
@@ -272,7 +277,10 @@ const ContactProfileScreen = ({ navigation, route }) => {
 
             {!editing ? (
               <>
-                <Text style={[styles.name, { color: text }]}>{name || 'Unnamed'}</Text>
+                <View style={styles.nameRow}>
+                  <Text style={[styles.name, { color: text }]}>{name || 'Unnamed'}</Text>
+                  <VipBadge visible={isVip} />
+                </View>
                 <Text style={[styles.subtitle, { color: muted }]}>
                   {phone || 'No phone number'}
                 </Text>
@@ -555,6 +563,7 @@ const styles = StyleSheet.create({
   },
   avatarText: { fontSize: 44, fontWeight: '800' },
   name: { fontSize: 24, fontWeight: '800', textAlign: 'center' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center' },
   subtitle: { fontSize: 15, marginTop: 6, textAlign: 'center' },
   editingHint: { fontSize: 13, lineHeight: 19, textAlign: 'center' },
   badge: {

@@ -1649,6 +1649,25 @@ const HomeDashboard = ({ navigation }) => {
           style={styles.iconNavBtn}
           onPress={() =>
             navigation.navigate(
+              'VipPersonsScreen'
+            )
+          }
+          activeOpacity={0.7}
+        >
+          <Icon
+            name="star-outline"
+            size={22}
+            color="#94A3B8"
+          />
+          <Text style={styles.navLabel}>
+            VIP
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.iconNavBtn}
+          onPress={() =>
+            navigation.navigate(
               'SettingScreen'
             )
           }

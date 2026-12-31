@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   SafeAreaView,
   ScrollView,
@@ -17,6 +17,8 @@ import Icon from '@react-native-vector-icons/ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BASE_URL } from '../../config/api';
 import { useTheme } from '../../context/ThemeContext';
+import TaskReliabilityCard from '../../components/TaskReliabilityCard';
+import { useTaskReliability } from '../../hooks/useTaskReliability';
 
 const { width } = Dimensions.get('window');
 
@@ -35,6 +37,26 @@ const goToLogin = navigation => {
       },
     ],
   });
+};
+
+// Rule-based Task Responsibility & Reliability Analysis — fires a
+// one-time, dismissible note (never a block) the moment a registered
+// recipient with Average/Low history gets selected. Purely a side
+// effect; it never changes `toggle`'s own selection logic.
+const ReliabilityGate = ({ userId, selected }) => {
+  const { data } = useTaskReliability(selected ? userId : null);
+  const alerted = useRef(false);
+  useEffect(() => {
+    if (!selected) { alerted.current = false; return; }
+    if (!data || alerted.current) return;
+    if (data.reliabilityCategory !== 'Average' && data.reliabilityCategory !== 'Low') return;
+    alerted.current = true;
+    Alert.alert('Reliability note', data.recommendation, [
+      { text: 'Select Another Member', style: 'cancel' },
+      { text: 'Continue Anyway', style: 'default' },
+    ]);
+  }, [selected, data]);
+  return null;
 };
 
 const ForwardTaskTo = ({ navigation, route }) => {
@@ -732,6 +754,12 @@ const ForwardTaskTo = ({ navigation, route }) => {
                       </View>
                     </View>
                   )}
+                  {!isExternal && item.registeredUserId ? (
+                    <>
+                      <TaskReliabilityCard userId={item.registeredUserId} />
+                      <ReliabilityGate userId={item.registeredUserId} selected={item.selected} />
+                    </>
+                  ) : null}
                 </View>
 
                 {/* CHECKBOX */}

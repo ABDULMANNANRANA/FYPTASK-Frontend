@@ -23,6 +23,8 @@ import { BASE_URL } from '../../config/api';
 import { describeRecurrence } from '../../utils/recurrence';
 import { useTheme } from '../../context/ThemeContext';
 import { useCurrentLocation } from '../../context/LocationContext';
+import { useVipUserIds } from '../../hooks/useVipUserIds';
+import VipBadge from '../../components/VipBadge';
 import { buildOsmMapHtml } from '../../services/osmMap';
 import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
 import TaskCommentsCard from '../../components/TaskCommentsCard';
@@ -103,14 +105,17 @@ const SectionTitle = ({ icon, title, colors, right }) => (
   </View>
 );
 
-const InfoRow = ({ icon, label, value, colors, last }) => (
+const InfoRow = ({ icon, label, value, colors, last, trailing }) => (
   <View style={[styles.infoRow, !last && { borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }]}>
     <View style={[styles.infoIcon, { backgroundColor: colors.primarySoft }]}>
       <Icon name={icon} size={15} color={colors.primary} />
     </View>
     <View style={styles.infoTextGroup}>
       <Text style={[styles.infoLabel, { color: colors.muted }]}>{label}</Text>
-      <Text style={[styles.infoValue, { color: colors.text }]}>{value}</Text>
+      <View style={styles.infoValueRow}>
+        <Text style={[styles.infoValue, { color: colors.text }]}>{value}</Text>
+        {trailing || null}
+      </View>
     </View>
   </View>
 );
@@ -355,6 +360,7 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
     statusText.toLowerCase() === 'completed' ||
     Boolean(task?.isCompleted);
   const assignedTo = task?.assignedTo ?? task?.AssignedTo ?? null;
+  const { vipUserIds } = useVipUserIds();
   const pickedByMe =
     assignedTo != null &&
     currentUserId != null &&
@@ -692,6 +698,9 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
           <Text style={styles.heroTitle}>{task?.title || 'Group Task'}</Text>
 
           <View style={styles.chipRow}>
+            {(!!taskCreatedBy && vipUserIds.has(taskCreatedBy)) || (!!assignedTo && vipUserIds.has(assignedTo)) ? (
+              <Chip icon="star" label="VIP" bg="#FEF3C7" fg="#B45309" />
+            ) : null}
             <Chip {...statusChip} />
             <Chip
               icon={typeChip.icon}
@@ -1054,6 +1063,7 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
             label="Created by"
             value={task?.createdByName || 'Group member'}
             colors={colors}
+            trailing={<VipBadge visible={!!taskCreatedBy && vipUserIds.has(taskCreatedBy)} />}
           />
           <InfoRow
             icon="hand-left-outline"
@@ -1061,6 +1071,7 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
             value={task?.assignedToName || (picked ? 'A group member' : 'Not picked yet')}
             colors={colors}
             last={canEditVisibilityTask}
+            trailing={<VipBadge visible={!!assignedTo && vipUserIds.has(assignedTo)} />}
           />
 
           {!canEditVisibilityTask ? (
@@ -1359,6 +1370,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   infoValue: { fontSize: 13, fontWeight: '700', marginTop: 3 },
+  infoValueRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 
   locationButtons: { flexDirection: 'row', gap: 10, marginTop: 14 },
   demoTripButton: { minHeight: 50, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 12, paddingHorizontal: 14 },

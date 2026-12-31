@@ -12,6 +12,9 @@ export const isDoneStatus = status => {
 export const isExpiredStatus = status =>
   normalizeStatus(status) === 'expired';
 
+export const isIgnoredStatus = status =>
+  normalizeStatus(status) === 'ignored';
+
 // Expired = marked Expired by the backend OR the deadline has passed while incomplete.
 // Same rule the API uses: a task with a due time expires at that moment,
 // a date-only task expires once its due day is over.

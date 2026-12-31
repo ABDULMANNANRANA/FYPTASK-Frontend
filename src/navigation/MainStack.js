@@ -31,6 +31,8 @@ import ContactScreen from '../screens/User/ContactScreen';
 import AddContact from '../screens/User/AddContact';
 import ContactProfileScreen from '../screens/User/ContactProfileScreen';
 
+import VipPersonsScreen from '../screens/VipPersons/VipPersonsScreen';
+
 import HistoryScreen from '../screens/Tasks/HistoryScreen';
 import GroupHistoryScreen from '../screens/Tasks/GroupHistoryScreen';
 
@@ -216,6 +218,14 @@ const MainStack = () => {
       <Stack.Screen
         name="ContactProfileScreen"
         component={ContactProfileScreen}
+      />
+
+      {/* =========================
+          VIP PERSONS
+      ========================== */}
+      <Stack.Screen
+        name="VipPersonsScreen"
+        component={VipPersonsScreen}
       />
 
       {/* =========================

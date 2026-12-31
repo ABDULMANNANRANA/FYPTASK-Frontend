@@ -17,7 +17,9 @@ import Icon from '@react-native-vector-icons/ionicons';
 
 import { useTheme } from '../../context/ThemeContext';
 import { apiClient } from '../../utils/apiClient';
-import { isDoneStatus, isExpiredTask } from '../../utils/taskStatus';
+import { isDoneStatus, isExpiredTask, isIgnoredStatus } from '../../utils/taskStatus';
+import { useVipUserIds } from '../../hooks/useVipUserIds';
+import VipBadge from '../../components/VipBadge';
 
 const goToLogin = navigation => {
   navigation.reset({
@@ -86,12 +88,16 @@ const splitHistory = (tasks, now) => ({
   expired: tasks
     .filter(task => isExpiredTask(task, now))
     .sort(newestFirst(deadlineKey)),
+  ignored: tasks
+    .filter(task => isIgnoredStatus(task.status))
+    .sort(newestFirst(completedKey)),
 });
 
-const Detail = ({ icon, text, color }) => (
+const Detail = ({ icon, text, color, trailing }) => (
   <View style={styles.detailRow}>
     <Icon name={icon} size={13} color={color} style={styles.detailIcon} />
     <Text style={[styles.detailText, { color }]}>{text}</Text>
+    {trailing || null}
   </View>
 );
 
@@ -99,6 +105,7 @@ const GroupHistoryScreen = ({ navigation, route }) => {
   const { theme, isDark } = useTheme();
   const groupId = route?.params?.groupId ?? null;
   const groupName = route?.params?.groupName || 'Group';
+  const { vipUserIds } = useVipUserIds();
 
   // The result remembers its group, so one group's history is never shown for another.
   const [result, setResult] = useState(null);
@@ -110,6 +117,7 @@ const GroupHistoryScreen = ({ navigation, route }) => {
     border: isDark ? '#3F3F46' : '#D1D5DB',
     done: isDark ? '#34D399' : '#047857',
     expired: isDark ? '#F87171' : '#B91C1C',
+    ignored: isDark ? '#FBBF24' : '#B45309',
   };
 
   const load = useCallback(async () => {
@@ -176,7 +184,8 @@ const GroupHistoryScreen = ({ navigation, route }) => {
 
   const renderTask = ({ item, section }) => {
     const done = section.key === 'completed';
-    const accent = done ? '#10B981' : '#EF4444';
+    const ignored = section.key === 'ignored';
+    const accent = done ? '#10B981' : ignored ? '#F59E0B' : '#EF4444';
 
     return (
       <TouchableOpacity
@@ -193,13 +202,17 @@ const GroupHistoryScreen = ({ navigation, route }) => {
         <View style={styles.cardBody}>
           <View style={styles.titleRow}>
             <Icon
-              name={done ? 'checkmark-circle' : 'alert-circle'}
+              name={done ? 'checkmark-circle' : ignored ? 'eye-off' : 'alert-circle'}
               size={22}
               color={accent}
             />
             <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>
               {item.title || 'Untitled Task'}
             </Text>
+            <VipBadge visible={
+              (!!item.assignedTo && vipUserIds.has(item.assignedTo)) ||
+              (!!item.createdBy && vipUserIds.has(item.createdBy))
+            } />
             {/* Task priority chip */}
             {item.priority ? (
               <Text
@@ -228,15 +241,27 @@ const GroupHistoryScreen = ({ navigation, route }) => {
             </Text>
           ) : null}
 
-          <Detail
-            icon="person-outline"
-            text={`Assigned to: ${item.assignedToName || 'Not assigned'}`}
-            color={colors.subText}
-          />
+          {item.isGroupArrival ? (
+            <Detail
+              icon="people-outline"
+              text={`Required members arrived: ${item.arrivedCount ?? 0} of ${item.requiredCount ?? 0}${
+                item.destinationName ? ` • ${item.destinationName}` : ''
+              }`}
+              color={colors.subText}
+            />
+          ) : (
+            <Detail
+              icon="person-outline"
+              text={`Assigned to: ${item.assignedToName || 'Not assigned (open to the group)'}`}
+              color={colors.subText}
+              trailing={<VipBadge visible={!!item.assignedTo && vipUserIds.has(item.assignedTo)} />}
+            />
+          )}
           <Detail
             icon="create-outline"
             text={`Created by: ${item.createdByName || 'Unknown'}`}
             color={colors.subText}
+            trailing={<VipBadge visible={!!item.createdBy && vipUserIds.has(item.createdBy)} />}
           />
           {done && item.updatedAt ? (
             <Detail
@@ -250,11 +275,18 @@ const GroupHistoryScreen = ({ navigation, route }) => {
             text={`Due: ${dueLabel(item)}`}
             color={colors.subText}
           />
-          {!done ? (
+          {!done && !ignored ? (
             <Detail
               icon="time-outline"
               text={`Expired: ${expiredLabel(item)}`}
               color={colors.expired}
+            />
+          ) : null}
+          {ignored ? (
+            <Detail
+              icon="eye-off-outline"
+              text="Ignored by the assignee"
+              color={colors.ignored}
             />
           ) : null}
           <Detail
@@ -351,6 +383,16 @@ const GroupHistoryScreen = ({ navigation, route }) => {
             data: current.expired,
             emptyTitle: 'No expired tasks',
             emptyText: 'Unfinished tasks appear here after their due date passes.',
+          },
+          {
+            key: 'ignored',
+            title: 'Ignored Tasks',
+            icon: 'eye-off',
+            color: colors.ignored,
+            badge: '#B45309',
+            data: current.ignored,
+            emptyTitle: 'No ignored tasks',
+            emptyText: 'Tasks explicitly ignored by their assignee appear here.',
           },
         ]}
         keyExtractor={item => String(item.id)}

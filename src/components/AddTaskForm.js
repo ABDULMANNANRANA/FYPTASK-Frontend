@@ -24,6 +24,10 @@ import LocationCard from './LocationCard';
 import RecurrencePicker from './RecurrencePicker';
 import TaskRecipientDropdown from './TaskRecipientDropdown';
 import TaskVisibilitySelector from './TaskVisibilitySelector';
+import TaskReliabilityCard, { TaskReliabilityBadge } from './TaskReliabilityCard';
+import { useTaskReliability } from '../hooks/useTaskReliability';
+import { useVipUserIds } from '../hooks/useVipUserIds';
+import VipBadge from './VipBadge';
 
 const MODES = [
   { key: 'time', label: 'Time Based', screen: 'AddTaskTimeBased', icon: 'time-outline' },
@@ -119,6 +123,36 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   const recipients = useTaskRecipients(initialRecipientKey(route?.params));
   const selected = recipients.selected;
   const groupId = selected?.type === 'group' ? selected.groupId : null;
+  // Rule-based Task Responsibility & Reliability Analysis — purely
+  // informational; never affects canSubmit or the payload. Only looked
+  // up when assigning directly to one contact (the one case where the
+  // creator picks a single specific person to hand the task to).
+  const contactReliability = useTaskReliability(selected?.type === 'contact' ? selected.userId : null);
+  const reliabilityAlertedKey = useRef(null);
+  useEffect(() => {
+    const data = contactReliability.data;
+    if (selected?.type !== 'contact' || !data) return;
+    if (reliabilityAlertedKey.current === selected.key) return;
+    if (data.reliabilityCategory !== 'Average' && data.reliabilityCategory !== 'Low') return;
+    reliabilityAlertedKey.current = selected.key;
+    Alert.alert('Reliability note', data.recommendation, [
+      { text: 'Select Another Member', style: 'cancel' },
+      { text: 'Continue Anyway', style: 'default' },
+    ]);
+  }, [contactReliability.data, selected?.type, selected?.key]);
+  // VIP Persons — whenever the recipient (or any checked required member,
+  // for a group-arrival task) matches one of this user's own VIP persons,
+  // the task is always treated as High priority (mirrors the backend's
+  // own enforced rule in ManagmentController.CreateTask — this is only a
+  // visual preview so the chip reflects it immediately before submit).
+  const { vipUserIds } = useVipUserIds();
+  const selectedIsVip = selected?.type === 'contact' && vipUserIds.has(selected.userId);
+  const requiredMemberIsVip = requiredMemberIds.some(id => vipUserIds.has(id));
+  useEffect(() => {
+    if (selectedIsVip || requiredMemberIsVip) {
+      setPriority('High');
+    }
+  }, [selectedIsVip, requiredMemberIsVip]);
   const isTimeBased = mode === 'time' || (mode === 'location' && locationSchedule === 'time');
   const text = theme.text || '#0F172A';
   const muted = theme.subText || '#64748B';
@@ -355,6 +389,13 @@ const AddTaskForm = ({ navigation, route, mode }) => {
                   : selected?.type === 'group' ? 'This is a shared group task. A member can pick it.' : 'This task is only for you.'}
               </Text>
             </View>
+            {selected?.type === 'contact' ? <TaskReliabilityCard userId={selected.userId} /> : null}
+            {selectedIsVip ? (
+              <View style={styles.vipNote}>
+                <VipBadge visible />
+                <Text style={[styles.noteText, { color: muted }]}>This person is one of your VIP persons — priority is set to High.</Text>
+              </View>
+            ) : null}
           </View>
           {/* Task priority (Low | Medium | High) — works for personal, contact
               and group tasks. High tasks are sorted to the top of the
@@ -491,6 +532,8 @@ const AddTaskForm = ({ navigation, route, mode }) => {
                 style={styles.member} accessibilityRole="checkbox" accessibilityState={{ checked }}>
                 <Icon name={checked ? 'checkbox' : 'square-outline'} size={22} color={primary} />
                 <Text style={[styles.memberName, { color: text }]}>{member.name || member.firstName || 'Group member'}</Text>
+                <VipBadge visible={vipUserIds.has(id)} />
+                <TaskReliabilityBadge userId={id} />
               </TouchableOpacity>; })}
               {membersLoading ? <ActivityIndicator color={primary} /> : null}
               {!membersLoading && !members.length ? <Text style={[styles.helper, { color: muted }]}>No registered members are available to select.</Text> : null}
@@ -621,6 +664,7 @@ const styles = StyleSheet.create({
   input: { minHeight: 48, borderRadius: 11, borderWidth: 1, paddingHorizontal: 13, fontSize: 14, marginBottom: 20 },
   description: { height: 100, paddingTop: 12, paddingBottom: 12, textAlignVertical: 'top' },
   recipientNote: { flexDirection: 'row', gap: 9, borderTopWidth: 1, paddingTop: 13, alignItems: 'flex-start' }, noteText: { flex: 1, lineHeight: 18, fontSize: 12 },
+  vipNote: { flexDirection: 'row', gap: 9, alignItems: 'center', marginTop: 10 },
   modeRow: { flexDirection: 'row', gap: 8, marginBottom: 22 }, mode: { flex: 1, borderRadius: 11, borderWidth: 1, paddingVertical: 12, paddingHorizontal: 6, alignItems: 'center', gap: 6 },
   modeLabel: { fontSize: 12, fontWeight: '600', textAlign: 'center' }, scheduleChoices: { marginBottom: 18 }, scheduleOption: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 10 },
   typeChoice: { flex: 1, borderRadius: 11, borderWidth: 1, padding: 10, gap: 7 }, typeChoiceTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

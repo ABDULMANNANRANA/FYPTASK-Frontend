@@ -22,6 +22,7 @@ import { apiClient } from '../../utils/apiClient';
 import LocationCard from '../../components/LocationCard';
 import TaskDependenciesCard from '../../components/TaskDependenciesCard';
 import TaskPrioritySelector from '../../components/TaskPrioritySelector';
+import { TaskReliabilityBadge } from '../../components/TaskReliabilityCard';
 import { takePickedLocation } from '../../services/locationPicker';
 import { DEFAULT_GEOFENCE_RADIUS_METERS } from '../../services/location';
 import { getArrivalStatus } from '../../services/groupArrival';
@@ -725,6 +726,7 @@ const EditTaskLocationBased = ({ navigation, route }) => {
                       <Text style={[styles.memberName, { color: textColor }]}>
                         {member.name || member.firstName || 'Group member'}
                       </Text>
+                      <TaskReliabilityBadge userId={id} />
                     </TouchableOpacity>
                   );
                 })}

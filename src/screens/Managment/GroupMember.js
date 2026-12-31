@@ -15,6 +15,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../context/ThemeContext';
 import { BASE_URL } from '../../config/api';
+import { useVipUserIds } from '../../hooks/useVipUserIds';
+import VipBadge from '../../components/VipBadge';
 
 import AddTemporaryMemberModal from '../../components/TemporaryMemberModal';
 import {
@@ -52,9 +54,11 @@ const GroupMembersScreen = ({ navigation, route }) => {
   // on its own. This keeps the UI honest in the window between the clock
   // passing and the next refresh.
   const visibleMembers = members.filter(member => isMemberVisible(member, now));
+  const { vipUserIds } = useVipUserIds();
   const openMemberProfile = member => navigation.navigate('ContactProfileScreen', {
     member: {
       id: member.id,
+      userId: member.userId,
       name: member.name,
       phone: member.phone,
       role: member.role,
@@ -229,14 +233,17 @@ const GroupMembersScreen = ({ navigation, route }) => {
         </View>
 
         <View style={styles.memberInfo}>
-          <Text
-            style={[
-              styles.memberName,
-              { color: theme.text },
-            ]}
-          >
-            {displayName}
-          </Text>
+          <View style={styles.memberNameRow}>
+            <Text
+              style={[
+                styles.memberName,
+                { color: theme.text },
+              ]}
+            >
+              {displayName}
+            </Text>
+            <VipBadge visible={!!item.userId && vipUserIds.has(item.userId)} />
+          </View>
 
           {item.email ? (
             <View style={styles.detailRow}>
@@ -711,10 +718,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
+  memberNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 5,
+  },
+
   memberName: {
     fontSize: 17,
     fontWeight: '700',
-    marginBottom: 5,
   },
 
   detailRow: {

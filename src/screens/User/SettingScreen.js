@@ -19,6 +19,7 @@ import { updateReminderPreferences } from '../../utils/reminderScheduler';
 import { useTheme } from '../../context/ThemeContext';
 import LiveLocationCard from '../../components/LiveLocationCard';
 import BackgroundTrackingCard from '../../components/BackgroundTrackingCard';
+import TaskOverviewCard from '../../components/TaskOverviewCard';
 import {
   DATE_ONLY_SNOOZE_OPTIONS,
   formatSnooze,
@@ -621,6 +622,12 @@ const SettingScreen = ({ navigation }) => {
           </View>
         </View>
 
+        {section('Performance')}
+
+        <View style={styles.reliabilityWrap}>
+          <TaskOverviewCard name={profile?.fullName} />
+        </View>
+
         <SettingRow
           colors={colors}
           icon="time-outline"
@@ -971,6 +978,10 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     flexShrink: 1,
+  },
+
+  reliabilityWrap: {
+    marginBottom: 7,
   },
 
   row: {

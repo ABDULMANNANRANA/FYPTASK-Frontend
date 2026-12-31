@@ -115,6 +115,7 @@ const HistoryScreen = ({ navigation, route }) => {
 
   const [completedTasks, setCompletedTasks] = useState([]);
   const [expiredTasks, setExpiredTasks] = useState([]);
+  const [ignoredTasks, setIgnoredTasks] = useState([]);
 
   const [loading, setLoading] = useState(false);
 
@@ -228,6 +229,7 @@ const HistoryScreen = ({ navigation, route }) => {
       if (!data?.success) {
         setCompletedTasks([]);
         setExpiredTasks([]);
+        setIgnoredTasks([]);
 
         console.log(
           'Fetch History Failed:',
@@ -241,6 +243,9 @@ const HistoryScreen = ({ navigation, route }) => {
       const done = Array.isArray(historyData.done) ? historyData.done : [];
       const expired = Array.isArray(historyData.expired)
         ? historyData.expired
+        : [];
+      const ignored = Array.isArray(historyData.ignored)
+        ? historyData.ignored
         : [];
 
       // Personal History must show only personal tasks (groupId == null).
@@ -260,25 +265,37 @@ const HistoryScreen = ({ navigation, route }) => {
         return status === 'expired' || item?.isExpired === true;
       });
 
-      const hasLocationInfo = [...completedOnly, ...expiredOnly].some(
+      const ignoredOnly = ignored.filter(item => {
+        if (item?.groupId != null) {
+          return false;
+        }
+        const status = String(item?.status ?? '').toLowerCase();
+        return status === 'ignored' || item?.isIgnored === true;
+      });
+
+      const hasLocationInfo = [...completedOnly, ...expiredOnly, ...ignoredOnly].some(
         item =>
           item?.isLocationBased !== undefined || item?.latitude !== undefined,
       );
 
       setCompletedTasks(filterForTabList(completedOnly, type, hasLocationInfo));
       setExpiredTasks(filterForTabList(expiredOnly, type, hasLocationInfo));
+      setIgnoredTasks(filterForTabList(ignoredOnly, type, hasLocationInfo));
 
       console.log(
         'Completed Tasks:',
         completedOnly.length,
         'Expired Tasks:',
         expiredOnly.length,
+        'Ignored Tasks:',
+        ignoredOnly.length,
       );
     } catch (error) {
       console.log('Fetch History Error:', error);
 
       setCompletedTasks([]);
       setExpiredTasks([]);
+      setIgnoredTasks([]);
 
       Alert.alert('Error', error?.message || 'Failed to fetch task history.');
     } finally {
@@ -531,7 +548,7 @@ const HistoryScreen = ({ navigation, route }) => {
     );
   };
 
-  const totalTasks = completedTasks.length + expiredTasks.length;
+  const totalTasks = completedTasks.length + expiredTasks.length + ignoredTasks.length;
 
   // ============================================================
   // TOGGLE OPTIONS
@@ -722,6 +739,21 @@ const HistoryScreen = ({ navigation, route }) => {
 
                 {expiredTasks.map((item, index) =>
                   renderTask(item, index, false, '#EF4444'),
+                )}
+              </View>
+            )}
+
+            {/* IGNORED TASKS */}
+            {ignoredTasks.length > 0 && (
+              <View style={styles.sectionContainer}>
+                {renderSectionHeader(
+                  'IGNORED',
+                  ignoredTasks.length,
+                  '#F59E0B',
+                )}
+
+                {ignoredTasks.map((item, index) =>
+                  renderTask(item, index, false, '#F59E0B'),
                 )}
               </View>
             )}
