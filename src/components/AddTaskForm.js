@@ -11,16 +11,19 @@ import { useTaskRecipients } from '../hooks/useTaskRecipients';
 import { apiClient } from '../utils/apiClient';
 import { createTaskPayload, initialRecipientKey } from '../utils/taskRecipients';
 import { DEFAULT_TASK_PRIORITY, TASK_PRIORITY_OPTIONS, taskPriorityMeta } from '../utils/taskPriority';
+import { DEFAULT_TASK_VISIBILITY } from '../utils/taskVisibility';
 import { dateOnlyString } from '../utils/taskDates';
 import { refreshSelfTaskReminders } from '../utils/reminderScheduler';
 import { defaultRecurrence, recurrenceIsValid } from '../utils/recurrence';
 import { DEFAULT_GEOFENCE_RADIUS_METERS, taskCoordinates } from '../services/location';
 import { takePickedLocation } from '../services/locationPicker';
+import { takePickedVisibilityPeople, setVisibilityPickerDraft } from '../services/taskVisibilityPicker';
 import { formatAssignmentDistance } from '../services/taskAssignment';
 import { addTaskDependencies, getDependencyCandidates } from '../services/taskDependencies';
 import LocationCard from './LocationCard';
 import RecurrencePicker from './RecurrencePicker';
 import TaskRecipientDropdown from './TaskRecipientDropdown';
+import TaskVisibilitySelector from './TaskVisibilitySelector';
 
 const MODES = [
   { key: 'time', label: 'Time Based', screen: 'AddTaskTimeBased', icon: 'time-outline' },
@@ -55,6 +58,12 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   // to everyone who can see it. Defaults to Medium, which is also the backend
   // default, so nothing changes for a task created without touching it.
   const [priority, setPriority] = useState(draft?.priority || DEFAULT_TASK_PRIORITY);
+  // Custom Task Privacy & Visibility Management — Everyone / My Groups /
+  // Selected People. Defaults to Selected with nobody picked, which is
+  // the same private-by-default behaviour a task had before this
+  // feature existed.
+  const [visibility, setVisibility] = useState(draft?.visibility || DEFAULT_TASK_VISIBILITY);
+  const [visibilityUserIds, setVisibilityUserIds] = useState(draft?.visibilityUserIds || []);
   const [date, setDate] = useState(() => (draft?.date ? initialDate(draft.date) : defaultDueDateTime()));
   const [locationSchedule, setLocationSchedule] = useState(draft?.locationSchedule || null);
   const [picker, setPicker] = useState(null);
@@ -68,6 +77,15 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   const [requiredMemberIds, setRequiredMemberIds] = useState(draft?.requiredMemberIds || []);
   const [destinationName, setDestinationName] = useState(draft?.destinationName || '');
   const [destinationAddress, setDestinationAddress] = useState(draft?.destinationAddress || '');
+  // Group arrival — building / floor / destination stages. All optional,
+  // layered on top of `geofence` above (which stays the monitoring radius,
+  // untouched). Leaving these unset behaves exactly like an arrival task
+  // created before this feature existed — stages 2-4 are simply inert.
+  const [buildingPoint, setBuildingPoint] = useState(() => draft?.buildingPoint ||
+    ({ latitude: null, longitude: null, geofenceRadiusMeters: 50, geofenceEnabled: false }));
+  const [finalDestinationPoint, setFinalDestinationPoint] = useState(() => draft?.finalDestinationPoint ||
+    ({ latitude: null, longitude: null, geofenceRadiusMeters: 25, geofenceEnabled: false }));
+  const [floorLabel, setFloorLabel] = useState(draft?.floorLabel || '');
   // Feature 8 — assignment method for group location tasks: 'manual'
   // keeps the existing pick-a-task behaviour, 'nearest' starts the
   // sequential nearest-member offer flow right after creation.
@@ -113,8 +131,24 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   useFocusEffect(useCallback(() => {
     if (mode !== 'location') return;
     const picked = takePickedLocation();
-    if (picked) setGeofence(current => ({ ...current, ...picked }));
+    if (!picked) return;
+    // Routed by which LocationCard opened the picker — see
+    // LocationCard's pickerTarget prop and locationPicker.js.
+    if (picked.target === 'building') {
+      setBuildingPoint(current => ({ ...current, ...picked }));
+      return;
+    }
+    if (picked.target === 'finalDestination') {
+      setFinalDestinationPoint(current => ({ ...current, ...picked }));
+      return;
+    }
+    setGeofence(current => ({ ...current, ...picked }));
   }, [mode]));
+
+  useFocusEffect(useCallback(() => {
+    const picked = takePickedVisibilityPeople();
+    if (picked) setVisibilityUserIds(picked);
+  }, []));
 
   useEffect(() => {
     let active = true;
@@ -193,9 +227,12 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       setRequiredMemberIds([]);
     }
     navigation.replace(next.screen, { draft: { title, description, date: wallDateTimeString(date),
-      priority, recipientKey: recipients.selectedKey, geofence, mentionedUserIds,
+      priority, visibility, visibilityUserIds, recipientKey: recipients.selectedKey, geofence, mentionedUserIds,
       isGroupArrival: next.key === 'location' && isGroupArrival,
       requiredMemberIds: next.key === 'location' ? requiredMemberIds : [], destinationName, destinationAddress,
+      buildingPoint: next.key === 'location' ? buildingPoint : null,
+      finalDestinationPoint: next.key === 'location' ? finalDestinationPoint : null,
+      floorLabel: next.key === 'location' ? floorLabel : '',
       recurrence, dependsOnTaskIds: selectedDependencyIds,
       assignmentMethod, responseTimeout,
       locationSchedule: mode === 'location' ? locationSchedule : mode } });
@@ -214,8 +251,9 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   const placeReady = mode !== 'location' || (!!taskCoordinates(geofence) && !!locationSchedule);
   const supportedArrivalRadius = [100, 200, 500].includes(Number(geofence?.geofenceRadiusMeters));
   // A group-arrival task is a single physical event and cannot repeat, so the
-  // recurrence block is hidden (and forced off) for it.
-  const recurrenceEnabled = !isGroupArrival && recurrenceIsValid(recurrence);
+  // recurrence block is hidden (and forced off) for it — recurrence validity
+  // is simply not a factor for it, not an always-false blocker.
+  const recurrenceEnabled = isGroupArrival || recurrenceIsValid(recurrence);
   const canSubmit = !locked && recipients.ready && groupReady && placeReady && !!title.trim() && !!description.trim() &&
     recurrenceEnabled &&
     (!isGroupArrival || (mode === 'location' && selected?.type === 'group' && supportedArrivalRadius && requiredMemberIds.length > 0));
@@ -239,8 +277,9 @@ const AddTaskForm = ({ navigation, route, mode }) => {
       const payload = createTaskPayload({ mode, locationSchedule, title, description, date,
         recipient: selected, geofence, mentionedUserIds, isGroupArrival,
         requiredMemberIds, destinationName: destinationName || title, destinationAddress,
+        buildingPoint, finalDestinationPoint, floorLabel,
         assignmentMethod, responseTimeoutMinutes: responseTimeout,
-        priority,
+        priority, visibility, visibilityUserIds,
         recurrence: isGroupArrival ? { type: 'none' } : recurrence });
       const result = await apiClient('/Managment/task', { method: 'POST', body: JSON.stringify(payload) });
       if (!result?.success || !result?.data?.id) throw new Error('The server did not confirm task creation.');
@@ -341,6 +380,28 @@ const AddTaskForm = ({ navigation, route, mode }) => {
               {taskPriorityMeta(priority).hint} Everyone who can see this task sees the same priority.
             </Text>
           </View>
+          {/* Custom Task Privacy & Visibility Management — who, beyond
+              you, can open this task. Works for personal, contact and
+              group tasks alike, same as Priority above. */}
+          <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
+            <Text style={[styles.label, { color: text }]}>Task Visibility</Text>
+            <Text style={[styles.helper, { color: muted }]}>Choose who can see this task.</Text>
+            <TaskVisibilitySelector
+              value={visibility}
+              onChange={setVisibility}
+              disabled={locked}
+              selectedCount={visibilityUserIds.length}
+              onRequestSelectPeople={() => {
+                setVisibilityPickerDraft(visibilityUserIds);
+                navigation.navigate('SelectVisibilityPeople');
+              }}
+              text={text}
+              muted={muted}
+              primary={primary}
+              border={border}
+              input={input}
+            />
+          </View>
           <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
             <Text style={[styles.label, { color: text }]}>Task type</Text>
             <View style={styles.modeRow}>{MODES.map(item => <TouchableOpacity key={item.key} testID={`task-mode-${item.key}`}
@@ -433,6 +494,36 @@ const AddTaskForm = ({ navigation, route, mode }) => {
               </TouchableOpacity>; })}
               {membersLoading ? <ActivityIndicator color={primary} /> : null}
               {!membersLoading && !members.length ? <Text style={[styles.helper, { color: muted }]}>No registered members are available to select.</Text> : null}
+
+              {/* -------- Building / floor / destination stages (all optional) -------- */}
+              <Text style={[styles.helper, { color: muted, marginTop: 10 }]}>
+                Optional: add a building point and/or an exact final destination for a
+                more precise, multi-stage arrival. Leave these unset for a simple
+                one-stage arrival alert, exactly like before.
+              </Text>
+
+              <LocationCard
+                value={buildingPoint}
+                onChange={patch => setBuildingPoint(current => ({ ...current, ...patch }))}
+                navigation={navigation}
+                title="Building Point"
+                radiusOptions={[25, 50, 100]}
+                pickerTarget="building"
+              />
+
+              <Text style={[styles.label, { color: text }]}>Expected floor (optional)</Text>
+              <TextInput value={floorLabel} onChangeText={setFloorLabel} editable={!locked}
+                placeholder="e.g. 3rd Floor" placeholderTextColor={muted}
+                style={[styles.input, { color: text, backgroundColor: input, borderColor: border }]} />
+
+              <LocationCard
+                value={finalDestinationPoint}
+                onChange={patch => setFinalDestinationPoint(current => ({ ...current, ...patch }))}
+                navigation={navigation}
+                title="Final Destination"
+                radiusOptions={[10, 25, 50]}
+                pickerTarget="finalDestination"
+              />
             </> : null}
           </View> : null}
           {/* Feature 8 — assignment method (group location tasks only) */}

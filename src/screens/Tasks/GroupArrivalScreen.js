@@ -32,6 +32,7 @@ import {
   lastSeenLabel,
   advanceDemoTrip,
   markArrivalTaskDone,
+  reachDemoDestination,
   resetArrival,
   resetDemoTrip,
   startDemoTrip,
@@ -77,6 +78,7 @@ const GroupArrivalScreen = ({ navigation, route }) => {
   const [error, setError] = useState('');
   const [acting, setActing] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
+  const [reachingDestination, setReachingDestination] = useState(false);
   const [tracking, setTracking] = useState(false);
   const [gpsProblem, setGpsProblem] = useState('');
   const [mapReady, setMapReady] = useState(false);
@@ -88,6 +90,7 @@ const GroupArrivalScreen = ({ navigation, route }) => {
   const demoStepInFlight = useRef(false);
   const mapRef = useRef(null);
   const demoAlertedCycle = useRef(null);
+  const demoDestinationAlertedCycle = useRef(null);
   const isCancelled = status?.groupArrivalStatus === 'Cancelled';
   const displayedMembers = status?.demoTrip?.members || status?.members || [];
   const viewerDemoRecord = (status?.demoTrip?.members || []).find(
@@ -238,9 +241,14 @@ const GroupArrivalScreen = ({ navigation, route }) => {
       try {
         const result = await advanceDemoTrip(taskId);
         await load({ silent: true });
-        if ((result?.data?.memberArrived || result?.data?.allArrived) && demoTimer.current) {
-          clearInterval(demoTimer.current);
-          demoTimer.current = null;
+        // Stage 1 (monitoring radius) only — the destination stage is now a
+        // separate, explicit member action (I'VE REACHED, in demo mode),
+        // not something this auto-tick drifts into on its own.
+        if (result?.data?.memberArrived) {
+          if (demoTimer.current) {
+            clearInterval(demoTimer.current);
+            demoTimer.current = null;
+          }
         }
       } catch (failure) {
         setGpsProblem(failure?.message || 'Demo trip could not advance.');
@@ -271,6 +279,29 @@ const GroupArrivalScreen = ({ navigation, route }) => {
       taskTitle: status.title,
       isDemo: true,
       message: `DEMO: ${arrivedNames || 'All required members'} have arrived at ${status.destinationName || 'the destination'}. All required members are here — you can now mark the task Done.`,
+    });
+  }, [navigation, status]);
+
+  // Second, independent demo-completion alarm — the destination stage.
+  // Keyed off demo.startedAt (unique per demo cycle, cleared by reset)
+  // rather than demo.completedAt, which the stage-1 effect above owns.
+  useEffect(() => {
+    const demo = status?.demoTrip;
+    if (!status?.isTaskCreator || !status?.hasDestinationStage) return;
+    if (!demo?.allReachedDestination || !demo?.destinationArrivalNotified) return;
+    if (demoDestinationAlertedCycle.current === demo.startedAt) return;
+    demoDestinationAlertedCycle.current = demo.startedAt;
+    const reachedNames = (demo.members || [])
+      .filter(member => member.hasReachedDestination)
+      .map(member => member.name)
+      .filter(Boolean)
+      .join(', ');
+    navigation.navigate('GroupArrivalAlarmScreen', {
+      taskId: Number(status.taskId),
+      taskTitle: status.title,
+      isDemo: true,
+      stage: 'destination',
+      message: `DEMO: ${reachedNames || 'All required members'} have reached the exact destination at ${status.destinationName || 'the destination'}.`,
     });
   }, [navigation, status]);
 
@@ -402,6 +433,34 @@ const GroupArrivalScreen = ({ navigation, route }) => {
     }
   };
 
+  // ---------------------------------------------------------------- demo: reach destination
+  //
+  // The demo's equivalent of handleCheckIn above — one explicit tap
+  // confirming the exact destination, separate from the Demo Trip button
+  // (which only ever simulates reaching the monitoring radius). No GPS
+  // involved; see reachDemoDestination() in services/groupArrival.
+  const handleReachDestination = async () => {
+    if (reachingDestination) {
+      return;
+    }
+
+    try {
+      setReachingDestination(true);
+
+      const result = await reachDemoDestination(taskId);
+
+      if (!result?.success) {
+        throw new Error(result?.message || 'Could not record the destination.');
+      }
+
+      await load({ silent: true });
+    } catch (failure) {
+      Alert.alert('Could not record the destination', failure?.message || 'Please try again.');
+    } finally {
+      setReachingDestination(false);
+    }
+  };
+
   const handleDemoTrip = async () => {
     if (demoBusy) return;
     setDemoBusy(true);
@@ -439,6 +498,7 @@ const GroupArrivalScreen = ({ navigation, route }) => {
             try {
               await resetDemoTrip(taskId);
               demoAlertedCycle.current = null;
+              demoDestinationAlertedCycle.current = null;
               await load();
             } catch (failure) {
               Alert.alert('Could not reset demo', failure?.message || 'Please try again.');
@@ -561,8 +621,37 @@ const GroupArrivalScreen = ({ navigation, route }) => {
     ? Math.round((displayArrivedCount / requiredCount) * 100)
     : 0;
 
+  // -------- Destination stage (stage 4) — purely additive, inert when
+  // hasDestinationStage is false (every arrival task created before this
+  // feature). showDemoProgress already picked the right source list.
+  const destinationCount = displayedMembers.filter(member => member.hasReachedDestination).length;
+  const displayDestinationCount = status.hasDestinationStage ? destinationCount : 0;
+  const displayAllReachedDestination = showDemoProgress
+    ? status.demoTrip?.allReachedDestination === true
+    : status.isDestinationComplete === true;
+  const destinationProgressPercent = requiredCount > 0
+    ? Math.round((displayDestinationCount / requiredCount) * 100)
+    : 0;
+
+  // "COMPLETE TASK" must wait for the TRUE final milestone: the destination
+  // stage when one is configured, not just the monitoring radius — marking
+  // the task Done stops server-side tracking entirely (see
+  // GroupArrivalService.IsTrackingActive), so completing right after stage
+  // 1 would make the destination stage unreachable. A plain arrival task
+  // with no destination configured keeps today's exact behaviour.
+  const canCompleteTask = status.hasDestinationStage ? displayAllReachedDestination : displayAllArrived;
+
   // Only a required member has anything to check in to.
   const showCheckIn = status.isViewerRequired === true;
+
+  // Once a demo has been started for this task, the "I'VE REACHED" card's
+  // lower action switches from the real-GPS check-in to the demo's own
+  // explicit destination confirmation — the Demo Trip button above only
+  // ever simulates reaching the monitoring radius. A task that never had a
+  // demo started keeps today's exact real-GPS behaviour.
+  const destinationDone = showDemoProgress
+    ? viewerDemoRecord?.hasReachedDestination === true
+    : viewerArrived;
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: bg }]}>
@@ -700,6 +789,19 @@ const GroupArrivalScreen = ({ navigation, route }) => {
           <View style={[styles.progressTrack, { backgroundColor: border }]}>
             <View style={[styles.progressFill, { width: `${progressPercent}%`, backgroundColor: green }]} />
           </View>
+
+          {/* -------- Destination stage progress (only when configured) -------- */}
+          {status.hasDestinationStage ? (
+            <>
+              <Text style={[styles.progressCaption, { color: muted, marginTop: 10 }]}>
+                Destination Progress: {displayDestinationCount} of {requiredCount}
+                {displayAllReachedDestination ? ' — ALL REACHED THE EXACT DESTINATION' : ''}
+              </Text>
+              <View style={[styles.progressTrack, { backgroundColor: border }]}>
+                <View style={[styles.progressFill, { width: `${destinationProgressPercent}%`, backgroundColor: '#7C3AED' }]} />
+              </View>
+            </>
+          ) : null}
         </View>
 
         <View style={[styles.mapCard, { backgroundColor: surface, borderColor: border }]}>
@@ -754,12 +856,12 @@ const GroupArrivalScreen = ({ navigation, route }) => {
           <View style={[styles.checkInCard, { backgroundColor: surface, borderColor: border }]}>
             <View style={styles.checkInHead}>
               <Icon
-                name={viewerArrived ? 'checkmark-circle' : 'navigate-circle-outline'}
+                name={destinationDone ? 'checkmark-circle' : 'navigate-circle-outline'}
                 size={20}
-                color={viewerArrived ? green : primary}
+                color={destinationDone ? green : primary}
               />
               <Text style={[styles.checkInTitle, { color: text }]}>
-                {viewerArrived ? "You're checked in" : 'Have you reached?'}
+                {destinationDone ? "You're checked in" : 'Have you reached?'}
               </Text>
             </View>
 
@@ -792,15 +894,71 @@ const GroupArrivalScreen = ({ navigation, route }) => {
               </Text>
             </TouchableOpacity>
 
-            {viewerArrived ? (
+            {destinationDone ? (
               <Text style={[styles.checkInText, { color: muted }]}>
-                {viewerRecord?.arrivedAt
-                  ? `Recorded at ${formatClock(viewerRecord.arrivedAt)}. `
-                  : 'Your arrival is recorded. '}
+                {showDemoProgress
+                  ? (viewerDemoRecord?.destinationArrivedAt
+                      ? `Recorded at ${formatClock(viewerDemoRecord.destinationArrivedAt)}. `
+                      : 'Your exact destination is recorded. ')
+                  : (viewerRecord?.arrivedAt
+                      ? `Recorded at ${formatClock(viewerRecord.arrivedAt)}. `
+                      : 'Your arrival is recorded. ')}
                 {isComplete
                   ? 'Everyone is here.'
                   : `${remainingCount} member${remainingCount === 1 ? '' : 's'} still to come.`}
               </Text>
+            ) : showDemoProgress ? (
+              // Demo mode: this button is the explicit, one-tap destination
+              // confirmation — separate from the Demo Trip button above,
+              // which only ever simulates reaching the monitoring radius.
+              !viewerDemoRecord?.hasArrived ? (
+                <Text style={[styles.checkInText, { color: muted }]}>
+                  Reach the monitoring radius first — tap DEMO TRIP — SIMULATE MY ARRIVAL above.
+                </Text>
+              ) : (
+                <>
+                  <Text style={[styles.checkInText, { color: muted }]}>
+                    Tap the button once you have reached the exact destination in the demo.
+                  </Text>
+
+                  <TouchableOpacity
+                    onPress={handleReachDestination}
+                    disabled={reachingDestination || isCancelled}
+                    activeOpacity={0.85}
+                    style={[
+                      styles.checkInBtn,
+                      {
+                        backgroundColor: isCancelled ? surface : primary,
+                        borderColor: isCancelled ? border : primary,
+                        opacity: reachingDestination ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    {reachingDestination ? (
+                      <ActivityIndicator color="#FFFFFF" size="small" />
+                    ) : (
+                      <Icon
+                        name={isCancelled ? 'stop-circle-outline' : 'location'}
+                        size={17}
+                        color={isCancelled ? muted : '#FFFFFF'}
+                      />
+                    )}
+
+                    <Text
+                      style={[
+                        styles.checkInBtnText,
+                        { color: isCancelled ? muted : '#FFFFFF' },
+                      ]}
+                    >
+                      {reachingDestination
+                        ? 'RECORDING…'
+                        : isCancelled
+                        ? 'TRACKING STOPPED'
+                        : "I'VE REACHED"}
+                    </Text>
+                  </TouchableOpacity>
+                </>
+              )
             ) : (
               <>
                 <Text style={[styles.checkInText, { color: muted }]}>
@@ -901,6 +1059,27 @@ const GroupArrivalScreen = ({ navigation, route }) => {
               <Text style={[styles.memberMeta, { color: muted }]}>
                 Last update {lastSeenLabel(member.lastSeenAt)}
               </Text>
+
+              {/* -------- Building / floor / destination stages (optional) -------- */}
+              {status.hasBuildingStage ? (
+                <Text style={[styles.memberMeta, { color: member.hasReachedBuilding ? green : muted }]}>
+                  {member.hasReachedBuilding ? 'Building reached' : 'Not at building yet'}
+                </Text>
+              ) : null}
+
+              {member.floorKnown !== undefined ? (
+                <Text style={[styles.memberMeta, { color: muted }]}>
+                  {member.floorKnown
+                    ? `Estimated floor: ${member.floorEstimate}`
+                    : 'Floor Unknown'}
+                </Text>
+              ) : null}
+
+              {status.hasDestinationStage ? (
+                <Text style={[styles.memberMeta, { color: member.hasReachedDestination ? '#7C3AED' : muted }]}>
+                  {member.hasReachedDestination ? 'Exact destination reached' : 'Not at exact destination yet'}
+                </Text>
+              ) : null}
             </View>
 
             <Text
@@ -957,19 +1136,21 @@ const GroupArrivalScreen = ({ navigation, route }) => {
           <>
             <TouchableOpacity
               onPress={handleMarkDone}
-              disabled={acting || !displayAllArrived}
-              style={[styles.doneButton, (acting || !displayAllArrived) && { opacity: 0.55 }]}
+              disabled={acting || !canCompleteTask}
+              style={[styles.doneButton, (acting || !canCompleteTask) && { opacity: 0.55 }]}
             >
               {acting ? <ActivityIndicator color="#FFFFFF" /> : <Icon name="checkmark-circle-outline" size={20} color="#FFFFFF" />}
               <Text style={styles.checkInBtnText}>COMPLETE TASK</Text>
             </TouchableOpacity>
-            {completedInDemo ? (
+            {canCompleteTask && completedInDemo ? (
               <Text style={[styles.footnote, { color: muted, marginTop: 8 }]}>
                 All required members arrived in the demo trip. Completing the task will mark it Done; real GPS arrival records remain unchanged.
               </Text>
-            ) : !displayAllArrived ? (
+            ) : !canCompleteTask ? (
               <Text style={[styles.footnote, { color: muted, marginTop: 8 }]}>
-                Complete the task after every required member arrives. The button is disabled while members are still on the way.
+                {status.hasDestinationStage
+                  ? 'Complete the task once every required member reaches the exact destination. The button is disabled until then.'
+                  : 'Complete the task after every required member arrives. The button is disabled while members are still on the way.'}
               </Text>
             ) : null}
           </>

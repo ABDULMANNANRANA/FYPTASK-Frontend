@@ -24,8 +24,26 @@ import {
  *
  * value:    { latitude, longitude, geofenceRadiusMeters, geofenceEnabled }
  * onChange: (patch) => void
+ *
+ * title/radiusOptions let the SAME card be reused a second and third time
+ * (building point, final destination) on the group-arrival form without
+ * showing the wrong label or radius chips — both default to exactly what
+ * every existing call site already gets, so those are unaffected.
+ *
+ * pickerTarget tags which card opened the map picker, so a screen with more
+ * than one LocationCard can tell the result apart when the picker comes
+ * back (see locationPicker.js / LocationPickerScreen.js). Leave it unset on
+ * a screen with only one LocationCard — exactly today's behaviour.
  */
-const LocationCard = ({ value = {}, onChange, navigation, arrivalMode = false }) => {
+const LocationCard = ({
+  value = {},
+  onChange,
+  navigation,
+  arrivalMode = false,
+  title = null,
+  radiusOptions = null,
+  pickerTarget = null,
+}) => {
   const { theme, isDark } = useTheme();
   const { position, permission, capturing, capture, error } = useCurrentLocation();
 
@@ -35,6 +53,9 @@ const LocationCard = ({ value = {}, onChange, navigation, arrivalMode = false })
 
   const radius =
     value.geofenceRadiusMeters || DEFAULT_GEOFENCE_RADIUS_METERS;
+
+  const cardTitle = title ?? (arrivalMode ? 'Arrival Destination' : 'Reminder Place');
+  const radiusChoices = radiusOptions || GEOFENCE_RADIUS_OPTIONS;
 
   const enabled = value.geofenceEnabled !== false && hasPlace;
 
@@ -75,10 +96,11 @@ const LocationCard = ({ value = {}, onChange, navigation, arrivalMode = false })
       latitude,
       longitude,
       geofenceRadiusMeters: radius,
+      target: pickerTarget,
     });
 
     navigation.navigate('LocationPickerScreen');
-  }, [latitude, longitude, navigation, radius]);
+  }, [latitude, longitude, navigation, radius, pickerTarget]);
 
   const handleRemove = useCallback(() => {
     onChange?.({
@@ -105,7 +127,7 @@ const LocationCard = ({ value = {}, onChange, navigation, arrivalMode = false })
       <View style={styles.header}>
         <Icon name="location-outline" size={20} color={accent} />
 
-        <Text style={[styles.title, { color: textColor }]}>{arrivalMode ? 'Arrival Destination' : 'Reminder Place'}</Text>
+        <Text style={[styles.title, { color: textColor }]}>{cardTitle}</Text>
 
         {hasPlace ? (
           <View style={[styles.badge, { backgroundColor: `${accent}22` }]}>
@@ -157,7 +179,7 @@ const LocationCard = ({ value = {}, onChange, navigation, arrivalMode = false })
       {/* Radius choices — only meaningful once a place exists. */}
       {hasPlace ? (
         <View style={styles.radiusRow}>
-          {GEOFENCE_RADIUS_OPTIONS.map(option => {
+          {radiusChoices.map(option => {
             const selected = option === radius;
 
             return (

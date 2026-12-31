@@ -32,7 +32,7 @@ import {
 const base = '/GroupArrival';
 
 /** Report one fix. Body is position only — by design. */
-export const postLocationUpdate = (taskId, { latitude, longitude, accuracy }) =>
+export const postLocationUpdate = (taskId, { latitude, longitude, accuracy, altitude, altitudeAccuracy }) =>
   apiClient(`${base}/${encodeURIComponent(taskId)}/location-update`, {
     method: 'POST',
     body: JSON.stringify({
@@ -40,6 +40,13 @@ export const postLocationUpdate = (taskId, { latitude, longitude, accuracy }) =>
       longitude,
       accuracyMeters:
         typeof accuracy === 'number' && Number.isFinite(accuracy) ? accuracy : null,
+      // Optional — omitted/null degrades to "Floor Unknown" server-side.
+      altitudeMeters:
+        typeof altitude === 'number' && Number.isFinite(altitude) ? altitude : null,
+      altitudeAccuracyMeters:
+        typeof altitudeAccuracy === 'number' && Number.isFinite(altitudeAccuracy)
+          ? altitudeAccuracy
+          : null,
     }),
   });
 
@@ -55,6 +62,10 @@ export const cancelArrival = taskId =>
 export const getActiveArrivals = () => apiClient(`${base}/active`);
 export const startDemoTrip = taskId => apiClient(`${base}/${encodeURIComponent(taskId)}/demo-trip/start`, { method: 'POST' });
 export const advanceDemoTrip = taskId => apiClient(`${base}/${encodeURIComponent(taskId)}/demo-trip/advance`, { method: 'POST' });
+// The member's own explicit, one-tap confirmation of the destination stage —
+// separate from advanceDemoTrip's auto-ticking, which only ever reaches the
+// monitoring radius. See GroupArrivalController.ReachDemoDestination.
+export const reachDemoDestination = taskId => apiClient(`${base}/${encodeURIComponent(taskId)}/demo-trip/reach-destination`, { method: 'POST' });
 export const stopDemoTrip = taskId => apiClient(`${base}/${encodeURIComponent(taskId)}/demo-trip/stop`, { method: 'POST' });
 export const resetDemoTrip = taskId => apiClient(`${base}/${encodeURIComponent(taskId)}/demo-trip/reset`, { method: 'POST' });
 export const markArrivalTaskDone = taskId => apiClient(`/Task/${encodeURIComponent(taskId)}/done`, { method: 'POST' });
@@ -210,6 +221,8 @@ export const startArrivalTracking = ({
           latitude: fix.latitude,
           longitude: fix.longitude,
           accuracy: fix.accuracy,
+          altitude: fix.altitude,
+          altitudeAccuracy: fix.altitudeAccuracy,
         });
       }
     } catch (error) {
@@ -226,10 +239,16 @@ export const startArrivalTracking = ({
           return;
         }
 
+        // `position` here is already normalized by location.js's own
+        // watchPosition (flat latitude/longitude/accuracy/altitude), NOT
+        // the raw native `{ coords: {...} }` shape — reading
+        // position.coords.* here previously sent undefined on every tick.
         send({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          accuracy: position.coords.accuracy,
+          latitude: position.latitude,
+          longitude: position.longitude,
+          accuracy: position.accuracy,
+          altitude: position.altitude,
+          altitudeAccuracy: position.altitudeAccuracy,
         });
       },
       error => {
@@ -336,6 +355,8 @@ export const checkInAtTask = async (taskId, task = null) => {
       latitude: fix.latitude,
       longitude: fix.longitude,
       accuracy: fix.accuracy,
+      altitude: fix.altitude,
+      altitudeAccuracy: fix.altitudeAccuracy,
     });
 
     const data = result?.data || {};

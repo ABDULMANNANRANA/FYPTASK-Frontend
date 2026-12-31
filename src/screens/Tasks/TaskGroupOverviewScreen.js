@@ -28,6 +28,12 @@ import TaskAttachmentsCard from '../../components/TaskAttachmentsCard';
 import TaskCommentsCard from '../../components/TaskCommentsCard';
 import TaskDependenciesCard from '../../components/TaskDependenciesCard';
 import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
+import { taskVisibilityMeta } from '../../utils/taskVisibility';
+import TaskVisibilitySelector from '../../components/TaskVisibilitySelector';
+import {
+  setVisibilityPickerDraft,
+  takePickedVisibilityPeople,
+} from '../../services/taskVisibilityPicker';
 // Feature 8: nearest-member assignment status (creator/admin) + recipient banner.
 import TaskAssignmentStatusCard from '../../components/TaskAssignmentStatusCard';
 import {
@@ -133,6 +139,7 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [currentUserId, setCurrentUserId] = useState(null);
   const [action, setAction] = useState(''); // 'pick' | 'ignore' | 'done' | 'delete' | ''
+  const [visibilitySaving, setVisibilitySaving] = useState(false);
 
   // ---- professional palette (respects app theme, sane fallbacks) ----
   const colors = useMemo(
@@ -239,6 +246,83 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
     useCallback(() => {
       loadDetail();
     }, [loadDetail]),
+  );
+
+  // -------------------------------------------------------------------
+  // Custom Task Privacy & Visibility Management
+  // -------------------------------------------------------------------
+  const currentVisibility = task?.visibility ?? task?.Visibility ?? 'Selected';
+  const currentVisibilityUsers = task?.visibilityUsers ?? task?.VisibilityUsers ?? [];
+  // Same scope limitation as TaskOverviewScreen.js: the backend also lets
+  // a group's creator change visibility, but this screen does not
+  // currently know that status for an arbitrary group, so the inline
+  // editor is offered to the task's own creator only.
+  const canEditVisibilityTask =
+    Boolean(currentUserId) &&
+    String(task?.createdBy ?? task?.CreatedBy ?? '') === String(currentUserId);
+
+  const changeVisibility = useCallback(
+    async (nextVisibility, selectedUserIds) => {
+      const taskId = task?.id;
+
+      if (!taskId || visibilitySaving) {
+        return;
+      }
+
+      setVisibilitySaving(true);
+
+      try {
+        const token = await getToken();
+
+        if (!token) {
+          return;
+        }
+
+        const response = await fetch(`${BASE_URL}/Task/task/${taskId}/visibility`, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            visibility: nextVisibility,
+            selectedUserIds: nextVisibility === 'Selected' ? selectedUserIds || [] : [],
+          }),
+        });
+
+        const text = await response.text();
+        let data = null;
+
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch {
+          data = null;
+        }
+
+        if (!response.ok) {
+          throw new Error(data?.message || 'Could not change the visibility.');
+        }
+
+        await loadDetail();
+      } catch (error) {
+        Alert.alert('Visibility not changed', error?.message || 'Please try again.');
+      } finally {
+        setVisibilitySaving(false);
+      }
+    },
+    [task?.id, visibilitySaving, getToken, loadDetail],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const picked = takePickedVisibilityPeople();
+
+      if (picked) {
+        changeVisibility('Selected', picked);
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
   );
 
   // -------------------------------------------------------------------
@@ -976,8 +1060,56 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
             label="Picked by"
             value={task?.assignedToName || (picked ? 'A group member' : 'Not picked yet')}
             colors={colors}
-            last
+            last={canEditVisibilityTask}
           />
+
+          {!canEditVisibilityTask ? (
+            <InfoRow
+              icon="eye-outline"
+              label="Visibility"
+              value={
+                taskVisibilityMeta(currentVisibility).label +
+                (currentVisibility === 'Selected' && currentVisibilityUsers.length > 0
+                  ? ` (${currentVisibilityUsers.map(person => person.userName).filter(Boolean).join(', ')})`
+                  : '')
+              }
+              colors={colors}
+              last
+            />
+          ) : null}
+
+          {/* Custom Task Privacy & Visibility Management — creator-only
+              inline editor, same dedicated-endpoint pattern as every
+              other single-field edit in this app (e.g. Priority on
+              TaskOverviewScreen.js). */}
+          {canEditVisibilityTask ? (
+            <View style={{ marginTop: 10 }}>
+              <Text style={[styles.infoLabel, { color: colors.muted, marginBottom: 8 }]}>
+                VISIBILITY
+              </Text>
+              <TaskVisibilitySelector
+                value={currentVisibility}
+                disabled={visibilitySaving}
+                selectedCount={currentVisibilityUsers.length}
+                onChange={nextVisibility => {
+                  if (nextVisibility === 'Selected') return;
+                  changeVisibility(nextVisibility);
+                }}
+                onRequestSelectPeople={() => {
+                  setVisibilityPickerDraft(
+                    currentVisibilityUsers.map(person => Number(person.userId)),
+                  );
+                  navigation.navigate('SelectVisibilityPeople');
+                }}
+                text={colors.text}
+                muted={colors.muted}
+                primary={colors.primary}
+                border={colors.border}
+                input={colors.cardSoft}
+              />
+              {visibilitySaving ? <ActivityIndicator size="small" color={colors.muted} /> : null}
+            </View>
+          ) : null}
 
           {mentions.length ? (
             <>

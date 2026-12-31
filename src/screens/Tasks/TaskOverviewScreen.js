@@ -28,6 +28,12 @@ import TaskCommentsCard from '../../components/TaskCommentsCard';
 import TaskDependenciesCard from '../../components/TaskDependenciesCard';
 import TaskAssignmentStatusCard from '../../components/TaskAssignmentStatusCard';
 import { TASK_PRIORITY_OPTIONS, taskPriorityMeta } from '../../utils/taskPriority';
+import { taskVisibilityMeta } from '../../utils/taskVisibility';
+import TaskVisibilitySelector from '../../components/TaskVisibilitySelector';
+import {
+  setVisibilityPickerDraft,
+  takePickedVisibilityPeople,
+} from '../../services/taskVisibilityPicker';
 import { isTaskBlocked, showBlockedAlert } from '../../services/taskDependencies';
 import {
   distanceToTask,
@@ -117,6 +123,7 @@ const TaskOverviewScreen = ({ navigation, route }) => {
 
   // Task priority: saving flag for the creator-only selector below.
   const [prioritySaving, setPrioritySaving] = useState(false);
+  const [visibilitySaving, setVisibilitySaving] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem('userId').then(setCurrentUserId).catch(() => {});
@@ -283,6 +290,16 @@ const TaskOverviewScreen = ({ navigation, route }) => {
     Boolean(currentUserId) &&
     String(taskCreatedBy ?? '') === String(currentUserId) &&
     !completed;
+
+  // Custom Task Privacy & Visibility Management. The backend also lets a
+  // group's creator change visibility, but the app does not currently
+  // know that status for an arbitrary group here, so (like Priority
+  // above) the inline editor is only offered to the task's own creator —
+  // a group admin acting on someone else's task can still do so via the
+  // same endpoint, just not from this inline control.
+  const currentVisibility = task?.visibility ?? task?.Visibility ?? 'Selected';
+  const currentVisibilityUsers = task?.visibilityUsers ?? task?.VisibilityUsers ?? [];
+  const canEditVisibility = canEditPriority;
   // Delete is creator-only (same rule the backend enforces): members —
   // including the assigned member — do not get the trash button.
   const canDeleteTask =
@@ -603,6 +620,117 @@ const TaskOverviewScreen = ({ navigation, route }) => {
       setPrioritySaving(false);
     }
   };
+
+  // ============================================================
+  // CUSTOM TASK PRIVACY & VISIBILITY MANAGEMENT
+  // ------------------------------------------------------------
+  // Mirrors changePriority above: one small dedicated endpoint, saved
+  // instantly, optimistic with revert on failure. selectedUserIds is
+  // only meaningful (and only sent) for "Selected" — Everyone/MyGroups
+  // need no people list.
+  // ============================================================
+  const changeVisibility = async (nextVisibility, selectedUserIds) => {
+    const taskId = task?.id ?? task?.Id;
+
+    if (!taskId || visibilitySaving) {
+      return;
+    }
+
+    const previousVisibility = currentVisibility;
+    const previousUsers = currentVisibilityUsers;
+
+    setVisibilitySaving(true);
+
+    setTask(previous =>
+      previous
+        ? {
+            ...previous,
+            visibility: nextVisibility,
+            Visibility: nextVisibility,
+            visibilityUsers:
+              nextVisibility === 'Selected'
+                ? (selectedUserIds || []).map(userId => ({ userId }))
+                : [],
+          }
+        : previous
+    );
+
+    try {
+      const token = await getToken();
+
+      if (!token) {
+        setTask(previous =>
+          previous
+            ? { ...previous, visibility: previousVisibility, Visibility: previousVisibility, visibilityUsers: previousUsers }
+            : previous
+        );
+
+        return;
+      }
+
+      const response = await fetch(`${BASE_URL}/Task/task/${taskId}/visibility`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          visibility: nextVisibility,
+          selectedUserIds: nextVisibility === 'Selected' ? selectedUserIds || [] : [],
+        }),
+      });
+
+      const data = await getResponseData(response);
+
+      if (!response.ok) {
+        throw new Error(data?.message || 'Could not change the visibility.');
+      }
+
+      // The PUT response only confirms the ids; re-fetch the task so the
+      // audience shows real names (and reflects the server's validated
+      // result, in case an id was dropped as not an eligible contact).
+      if (nextVisibility === 'Selected') {
+        try {
+          const detailResponse = await fetch(`${BASE_URL}/Task/task/${taskId}`, {
+            method: 'GET',
+            headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+          });
+          const detailData = await getResponseData(detailResponse);
+
+          if (detailResponse.ok && detailData?.success && detailData?.data) {
+            setTask(previous => (previous ? { ...previous, ...detailData.data } : previous));
+          }
+        } catch (refreshError) {
+          // Non-fatal: the optimistic (id-only) audience stays on screen.
+        }
+      }
+    } catch (error) {
+      setTask(previous =>
+        previous
+          ? { ...previous, visibility: previousVisibility, Visibility: previousVisibility, visibilityUsers: previousUsers }
+          : previous
+      );
+
+      Alert.alert(
+        'Visibility not changed',
+        error?.message || 'Please try again.'
+      );
+    } finally {
+      setVisibilitySaving(false);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      const picked = takePickedVisibilityPeople();
+
+      if (picked) {
+        changeVisibility('Selected', picked);
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+  );
 
   // ============================================================
   // MARK TASK AS DONE
@@ -1121,6 +1249,51 @@ const TaskOverviewScreen = ({ navigation, route }) => {
             </View>
           ) : null}
 
+          {/* Custom Task Privacy & Visibility Management — same inline,
+              creator-only, instant-save pattern as Priority above, via
+              the dedicated PUT /api/Task/task/{id}/visibility endpoint. */}
+          {canEditVisibility ? (
+            <View style={{ marginTop: 14 }}>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '700',
+                  color: isDark ? '#94A3B8' : '#64748B',
+                  marginBottom: 8,
+                }}
+              >
+                Visibility
+              </Text>
+              <TaskVisibilitySelector
+                value={currentVisibility}
+                disabled={visibilitySaving}
+                selectedCount={currentVisibilityUsers.length}
+                onChange={nextVisibility => {
+                  // "Selected" is handled entirely by the picker screen +
+                  // the focus-effect above, which calls changeVisibility
+                  // itself once people are actually chosen — calling it
+                  // here too would save an empty audience prematurely.
+                  if (nextVisibility === 'Selected') return;
+                  changeVisibility(nextVisibility);
+                }}
+                onRequestSelectPeople={() => {
+                  setVisibilityPickerDraft(
+                    currentVisibilityUsers.map(person => Number(person.userId))
+                  );
+                  navigation.navigate('SelectVisibilityPeople');
+                }}
+                text={textColor}
+                muted={isDark ? '#94A3B8' : '#64748B'}
+                primary={isDark ? '#38BDF8' : '#2563EB'}
+                border={isDark ? '#334155' : '#E2E8F0'}
+                input={isDark ? '#0F172A' : '#F8FAFC'}
+              />
+              {visibilitySaving ? (
+                <ActivityIndicator size="small" color="#64748B" />
+              ) : null}
+            </View>
+          ) : null}
+
           <View>
             {detailLoading ? (
               <ActivityIndicator
@@ -1215,6 +1388,34 @@ const TaskOverviewScreen = ({ navigation, route }) => {
                 </View>
               </View>
             </View>
+
+            {/* Read-only visibility summary for everyone who is not the
+                creator (the creator sees the editable control above
+                instead, so this would just duplicate it for them). */}
+            {!canEditVisibility ? (
+              <View style={styles.infoRow}>
+                <View style={styles.infoItem}>
+                  <View style={styles.infoIconWrapper}>
+                    <Icon name="eye-outline" size={16} color="#3B82F6" />
+                  </View>
+                  <View style={styles.infoTextGroup}>
+                    <Text style={styles.infoLabel}>VISIBILITY</Text>
+                    <Text
+                      style={[styles.infoValue, { color: textColor }]}
+                      numberOfLines={1}
+                    >
+                      {taskVisibilityMeta(currentVisibility).label}
+                      {currentVisibility === 'Selected' && currentVisibilityUsers.length > 0
+                        ? ` (${currentVisibilityUsers
+                            .map(person => person.userName)
+                            .filter(Boolean)
+                            .join(', ')})`
+                        : ''}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            ) : null}
 
             {/* Show a date for both schedule types; show time only when the
                 task is time-based. */}

@@ -15,10 +15,14 @@ import Icon from '@react-native-vector-icons/ionicons';
 import { useTheme } from '../../context/ThemeContext';
 import { getArrivalStatus, markArrivalTaskDone } from '../../services/groupArrival';
 import { apiClient } from '../../utils/apiClient';
+import { formatPktTime } from '../../utils/appTime';
 
 const GroupArrivalAlarmScreen = ({ navigation, route }) => {
   const { theme, isDark } = useTheme();
   const { taskId, notificationId, taskTitle, message, isDemo } = route?.params || {};
+  // 'radius' (default, unchanged) — the original monitoring-radius alert.
+  // 'destination' — the stricter, second milestone. Same screen, swapped copy.
+  const stage = route?.params?.stage === 'destination' ? 'destination' : 'radius';
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -33,6 +37,8 @@ const GroupArrivalAlarmScreen = ({ navigation, route }) => {
     border: isDark ? '#374151' : '#D9E1EA',
     orange: '#C94B08',
     orangeDark: '#A83C05',
+    purple: '#6D28D9',
+    purpleDark: '#5B21B6',
     green: '#15803D',
     doneBg: isDark ? '#14532D' : '#DCFCE7',
   }), [theme, isDark]);
@@ -70,7 +76,7 @@ const GroupArrivalAlarmScreen = ({ navigation, route }) => {
   }, [notificationId]);
 
   const handleComplete = async () => {
-    if (acting || !allArrived || !isCreator) return;
+    if (acting || !canCompleteTask || !isCreator) return;
     setActing(true);
     try {
       const result = await markArrivalTaskDone(taskId);
@@ -98,21 +104,52 @@ const GroupArrivalAlarmScreen = ({ navigation, route }) => {
     : Number(status?.arrivedCount || 0);
   const requiredCount = Number(status?.requiredCount || 0);
   const title = status?.title || taskTitle || 'Group arrival';
+
+  // -------- Destination stage (stage 4) — purely additive, only used
+  // when stage === 'destination'. The radius stage above is untouched.
+  const destinationArrivedCount = status?.demoTrip
+    ? (status.demoTrip.members || []).filter(member => member.hasReachedDestination).length
+    : Number(status?.destinationArrivedCount || 0);
+  const allReachedDestination = status?.demoTrip
+    ? status.demoTrip.allReachedDestination === true
+    : status?.isDestinationComplete === true;
+  const destinationArrivalNotifiedAt = status?.demoTrip ? null : status?.destinationArrivalNotifiedAt;
+
+  // "COMPLETE TASK" must wait for the TRUE final milestone: the destination
+  // stage when one is configured, not just the monitoring radius — marking
+  // the task Done stops server-side tracking entirely (see
+  // GroupArrivalService.IsTrackingActive), so completing right after stage
+  // 1 would make the destination stage unreachable. A plain arrival task
+  // with no destination configured keeps today's exact behaviour.
+  const canCompleteTask = status?.hasDestinationStage ? allReachedDestination : allArrived;
+
+  const isDestinationStage = stage === 'destination';
+  const stageComplete = isDestinationStage ? allReachedDestination : allArrived;
+  const heroColor = isDestinationStage ? colors.purple : colors.orange;
+  const heroColorDark = isDestinationStage ? colors.purpleDark : colors.orangeDark;
+  const heroTitle = isDestinationStage
+    ? (allReachedDestination ? 'ALL REACHED THE EXACT DESTINATION' : 'DESTINATION ARRIVAL')
+    : (allArrived ? 'ALL MEMBERS ARRIVED' : 'GROUP ARRIVAL');
+
   const detail = message || (
-    allArrived
-      ? `All ${requiredCount} required members have arrived at ${status?.destinationName || 'the destination'}. You can come now.`
-      : `${arrivedCount} of ${requiredCount} required members have arrived.`
+    isDestinationStage
+      ? (allReachedDestination
+          ? `All ${requiredCount} required members have reached the exact destination at ${status?.destinationName || 'the destination'}.`
+          : `${destinationArrivedCount} of ${requiredCount} required members have reached the exact destination.`)
+      : (allArrived
+          ? `All ${requiredCount} required members have arrived at ${status?.destinationName || 'the destination'}. You can come now.`
+          : `${arrivedCount} of ${requiredCount} required members have arrived.`)
   );
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.orangeDark} />
+      <StatusBar barStyle="light-content" backgroundColor={heroColorDark} />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={[styles.hero, { backgroundColor: colors.orange }]}>
+        <View style={[styles.hero, { backgroundColor: heroColor }]}>
           <View style={styles.heroIcon}>
-            <Icon name="time-outline" size={34} color="#FFFFFF" />
+            <Icon name={isDestinationStage ? 'flag-outline' : 'time-outline'} size={34} color="#FFFFFF" />
           </View>
-          <Text style={styles.heroTitle}>{allArrived ? 'ALL MEMBERS ARRIVED' : 'GROUP ARRIVAL'}</Text>
+          <Text style={styles.heroTitle}>{heroTitle}</Text>
           <Text style={styles.heroMessage}>{detail}</Text>
         </View>
 
@@ -120,18 +157,36 @@ const GroupArrivalAlarmScreen = ({ navigation, route }) => {
           <Text style={[styles.taskTitle, { color: colors.text }]}>{title}</Text>
           <Text style={[styles.taskMessage, { color: colors.muted }]}>{detail}</Text>
           <View style={styles.metaRow}>
-            <Icon name="time-outline" size={16} color={colors.orange} />
+            <Icon name="time-outline" size={16} color={heroColor} />
             <Text style={[styles.metaText, { color: colors.muted }]}>
-              {isDemo ? 'Demo arrival' : 'Location arrival'} · {allArrived ? 'All members arrived' : 'Arrival update'}
+              {isDemo ? 'Demo arrival' : 'Location arrival'} · {stageComplete ? 'Complete' : 'Update'}
             </Text>
           </View>
           {status?.destinationName ? (
             <View style={styles.metaRow}>
-              <Icon name="location-outline" size={16} color={colors.orange} />
+              <Icon name="location-outline" size={16} color={heroColor} />
               <Text style={[styles.metaText, { color: colors.muted }]}>
                 {status.destinationName}{status.destinationAddress ? ` · ${status.destinationAddress}` : ''}
               </Text>
             </View>
+          ) : null}
+          {isDestinationStage ? (
+            <>
+              <View style={styles.metaRow}>
+                <Icon name="people-outline" size={16} color={heroColor} />
+                <Text style={[styles.metaText, { color: colors.muted }]}>
+                  {destinationArrivedCount} of {requiredCount} required members reached the exact destination
+                </Text>
+              </View>
+              {destinationArrivalNotifiedAt ? (
+                <View style={styles.metaRow}>
+                  <Icon name="checkmark-done-outline" size={16} color={heroColor} />
+                  <Text style={[styles.metaText, { color: colors.muted }]}>
+                    Completed at {formatPktTime(destinationArrivalNotifiedAt)}
+                  </Text>
+                </View>
+              ) : null}
+            </>
           ) : null}
         </View>
 
@@ -145,9 +200,9 @@ const GroupArrivalAlarmScreen = ({ navigation, route }) => {
         {isCreator && !isDone ? (
           <TouchableOpacity
             onPress={handleComplete}
-            disabled={acting || loading || !allArrived}
+            disabled={acting || loading || !canCompleteTask}
             activeOpacity={0.85}
-            style={[styles.completeButton, (!allArrived || acting || loading) && styles.disabledButton]}
+            style={[styles.completeButton, (!canCompleteTask || acting || loading) && styles.disabledButton]}
           >
             {acting ? <ActivityIndicator color="#FFFFFF" /> : <Icon name="checkmark-circle-outline" size={21} color="#FFFFFF" />}
             <Text style={styles.completeText}>COMPLETE TASK</Text>
@@ -159,9 +214,11 @@ const GroupArrivalAlarmScreen = ({ navigation, route }) => {
           </View>
         ) : null}
 
-        {!allArrived && !error ? (
+        {!canCompleteTask && !error ? (
           <Text style={[styles.waitingText, { color: colors.muted }]}>
-            The completion button becomes available when every required member has arrived.
+            {status?.hasDestinationStage
+              ? 'The completion button becomes available when every required member reaches the exact destination.'
+              : 'The completion button becomes available when every required member has arrived.'}
           </Text>
         ) : null}
 

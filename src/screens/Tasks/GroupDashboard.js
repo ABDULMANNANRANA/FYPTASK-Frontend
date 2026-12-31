@@ -104,6 +104,11 @@ const GroupDashboard = ({ navigation, route }) => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isCreator, setIsCreator] = useState(null);
+  // Signed-in member's id (AsyncStorage "userId"). Drives which task cards
+  // show the edit icon — the API lets ONLY a task's creator save changes
+  // (ManagmentController.UpdateTask filters on CreatedBy == currentUserId),
+  // so showing it to anyone else would just end in "access denied".
+  const [currentUserId, setCurrentUserId] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [taskView, setTaskView] = useState("pending"); // "pending" | "completed"
@@ -500,6 +505,10 @@ const GroupDashboard = ({ navigation, route }) => {
         const directFlag = response?.isCreator ?? response?.IsCreator;
         const storedUserId = await AsyncStorage.getItem("userId");
 
+        // Remember who is signed in so the edit icon appears only on tasks
+        // this member created (UpdateTask is creator-only server-side).
+        setCurrentUserId(storedUserId ? Number(storedUserId) : null);
+
         if (typeof directFlag === "boolean") {
           resolvedCreator = directFlag;
         } else if (storedUserId) {
@@ -659,6 +668,48 @@ const GroupDashboard = ({ navigation, route }) => {
         task,
         groupId: Number(groupId),
         groupName,
+      }
+    );
+  };
+
+  // ============================================================
+  // EDIT GROUP TASK (pencil icon on each task card)
+  //
+  // Same routing as HomeDashboard.handleEdit: a non-time task with a
+  // saved, enabled place opens the location editor; otherwise the
+  // time / non-time editor is chosen from isTimeBased. Every editor
+  // PUTs /Managment/{task.id}, which the API allows only for the
+  // task's creator — so the icon renders only on that member's cards.
+  // ============================================================
+  const isLocationBasedGroupTask = (task) =>
+    task?.latitude !== null &&
+    task?.latitude !== undefined &&
+    task?.longitude !== null &&
+    task?.longitude !== undefined &&
+    task?.geofenceEnabled !== false;
+
+  const canEditTask = (task) =>
+    task?.id !== null &&
+    task?.id !== undefined &&
+    currentUserId !== null &&
+    Number(task?.createdBy) === Number(currentUserId);
+
+  const handleEditTask = (task) => {
+    if (isLocationBasedGroupTask(task)) {
+      navigation.navigate(
+        "EditTaskLocationBased",
+        {
+          task,
+        }
+      );
+
+      return;
+    }
+
+    navigation.navigate(
+      task.isTimeBased ? "EditTaskTimeBased" : "EditTaskNonTimeBased",
+      {
+        task,
       }
     );
   };
@@ -1440,7 +1491,7 @@ const GroupDashboard = ({ navigation, route }) => {
                     ]}
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    minimumFontScale={0.85}
+                    minimumFontScale={0.75}
                   >
                     {option.label} ({option.count})
                   </Text>
@@ -1875,32 +1926,66 @@ const GroupDashboard = ({ navigation, route }) => {
                         ) : null}
                       </View>
 
-                      <View
-                        style={[
-                          styles.statusBadge,
-                          {
-                            backgroundColor:
-                              isCompleted
-                                ? "#DCFCE7"
-                                : inputBg,
-                          },
-                        ]}
-                      >
-                        <Text
+                      <View style={styles.taskSide}>
+                        {canEditTask(task) ? (
+                          <TouchableOpacity
+                            style={[
+                              styles.taskEditButton,
+                              {
+                                backgroundColor: inputBg,
+                                borderColor,
+                              },
+                            ]}
+                            onPress={(event) => {
+                              event?.stopPropagation?.();
+                              handleEditTask(task);
+                            }}
+                            activeOpacity={0.7}
+                            hitSlop={{
+                              top: 8,
+                              bottom: 8,
+                              left: 8,
+                              right: 8,
+                            }}
+                            accessibilityLabel={`Edit ${task.title}`}
+                            accessibilityRole="button"
+                            testID={`group-task-edit-${task.id}`}
+                          >
+                            <Icon
+                              name="create-outline"
+                              size={16}
+                              color={primaryColor}
+                            />
+                          </TouchableOpacity>
+                        ) : null}
+
+                        <View
                           style={[
-                            styles.statusText,
+                            styles.statusBadge,
                             {
-                              color:
+                              backgroundColor:
                                 isCompleted
-                                  ? "#16A34A"
-                                  : primaryColor,
+                                  ? "#DCFCE7"
+                                  : inputBg,
                             },
                           ]}
                         >
-                          {
-                            task.status
-                          }
-                        </Text>
+                          <Text
+                            style={[
+                              styles.statusText,
+                              {
+                                color:
+                                  isCompleted
+                                    ? "#16A34A"
+                                    : primaryColor,
+                              },
+                            ]}
+                          >
+                            {
+                              task.status
+                            }
+                          </Text>
+                        </View>
                       </View>
                     </TouchableOpacity>
                   );
@@ -2303,16 +2388,14 @@ const styles = StyleSheet.create({
   },
   viewToggleButton: {
     flex: 1,
-    height: 44,
-    justifyContent: "center",
+    paddingVertical: 10,
     paddingHorizontal: 2,
     borderRadius: 9,
     alignItems: "center",
   },
   viewToggleText: {
-    fontSize: width < 360 ? 11 : 12.5,
+    fontSize: width < 360 ? 12 : 14,
     fontWeight: "600",
-    textAlign: "center",
   },
   blockedReasonDark: {
     color: "#FBBF24",
@@ -2402,6 +2485,22 @@ const styles = StyleSheet.create({
   taskInfo: {
     flex: 1,
     paddingRight: 5,
+  },
+
+  // Right edge of a task card: pencil (only on the creator's own tasks)
+  // sitting above the status badge.
+  taskSide: {
+    alignItems: "flex-end",
+    gap: 6,
+  },
+
+  taskEditButton: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   taskTitle: {

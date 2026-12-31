@@ -132,6 +132,13 @@ const normalizePosition = raw => ({
   latitude: Number(raw?.coords?.latitude),
   longitude: Number(raw?.coords?.longitude),
   accuracy: Number(raw?.coords?.accuracy ?? 0),
+  // Already present in the native reading on both platforms — just never
+  // read until now. Null (not 0) when the device/library gives none, so a
+  // caller can tell "no altitude fix" apart from "sea level".
+  altitude: Number.isFinite(raw?.coords?.altitude) ? Number(raw.coords.altitude) : null,
+  altitudeAccuracy: Number.isFinite(raw?.coords?.altitudeAccuracy)
+    ? Number(raw.coords.altitudeAccuracy)
+    : null,
   timestamp: Number(raw?.timestamp ?? Date.now()),
   mocked: raw?.mocked === true,
 });

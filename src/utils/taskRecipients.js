@@ -1,6 +1,7 @@
 import { dateOnlyString } from './taskDates';
 import { recurrencePayload } from './recurrence';
 import { DEFAULT_TASK_PRIORITY, normalizeTaskPriority } from './taskPriority';
+import { DEFAULT_TASK_VISIBILITY, normalizeTaskVisibility } from './taskVisibility';
 import { taskCoordinates, taskRadiusMeters } from '../services/location';
 
 const positiveId = value => {
@@ -41,8 +42,10 @@ export const buildRecipientSections = data => {
 export const createTaskPayload = ({ mode, locationSchedule, title, description, date,
   recipient, geofence, mentionedUserIds = [], isGroupArrival = false,
   requiredMemberIds = [], destinationName = '', destinationAddress = '',
+  buildingPoint = null, finalDestinationPoint = null, floorLabel = '',
   assignmentMethod = 'manual', responseTimeoutMinutes = null,
-  priority = DEFAULT_TASK_PRIORITY, recurrence = null }) => {
+  priority = DEFAULT_TASK_PRIORITY, recurrence = null,
+  visibility = DEFAULT_TASK_VISIBILITY, visibilityUserIds = [] }) => {
   if (!recipient || !['self', 'contact', 'group'].includes(recipient.type)) {
     throw new Error('Please choose an available task recipient.');
   }
@@ -55,6 +58,11 @@ export const createTaskPayload = ({ mode, locationSchedule, title, description, 
   const coordinates = mode === 'location' ? taskCoordinates(geofence) : null;
   if (mode === 'location' && !coordinates) throw new Error('Choose a reminder place on the map or use your current location.');
   const isTimeBased = mode === 'time' || (mode === 'location' && locationSchedule === 'time');
+  // Group arrival — building / destination stages (all optional). Both
+  // null when the creator never set a point, so the backend's own
+  // "stage inert when null" rule applies unchanged.
+  const buildingCoordinates = isGroupArrival ? taskCoordinates(buildingPoint) : null;
+  const finalDestinationCoordinates = isGroupArrival ? taskCoordinates(finalDestinationPoint) : null;
   return {
     title: title.trim(), description: description.trim(),
 
@@ -77,6 +85,15 @@ export const createTaskPayload = ({ mode, locationSchedule, title, description, 
     destinationName: isGroupArrival ? String(destinationName || title).trim() : null,
     destinationAddress: isGroupArrival ? String(destinationAddress || '').trim() : null,
 
+    // -------- Building / floor / destination stages (all optional) --------
+    buildingLatitude: buildingCoordinates?.latitude ?? null,
+    buildingLongitude: buildingCoordinates?.longitude ?? null,
+    buildingGeofenceRadiusMeters: buildingCoordinates ? taskRadiusMeters(buildingPoint) : null,
+    destinationLatitude: finalDestinationCoordinates?.latitude ?? null,
+    destinationLongitude: finalDestinationCoordinates?.longitude ?? null,
+    destinationGeofenceRadiusMeters: finalDestinationCoordinates ? taskRadiusMeters(finalDestinationPoint) : null,
+    floorLabel: isGroupArrival && String(floorLabel || '').trim() ? String(floorLabel).trim() : null,
+
     // Feature 8 — nearest-member sequential assignment. Sent only for
     // group tasks so personal/contact tasks keep their exact old bodies;
     // the backend validates group + destination + timeout.
@@ -93,5 +110,13 @@ export const createTaskPayload = ({ mode, locationSchedule, title, description, 
     // Recurring tasks. Spreads to nothing at all when the task does not
     // repeat, so the request body of a normal task is unchanged.
     ...recurrencePayload(recurrence),
+
+    // Custom Task Privacy & Visibility Management. "Selected" with no
+    // ids is the backward-compatible default (today's exact private
+    // behaviour), so visibilityUserIds is only sent when it matters.
+    visibility: normalizeTaskVisibility(visibility),
+    ...(normalizeTaskVisibility(visibility) === 'Selected'
+      ? { visibilityUserIds: [...new Set(visibilityUserIds.map(positiveId).filter(Boolean))] }
+      : {}),
   };
 };

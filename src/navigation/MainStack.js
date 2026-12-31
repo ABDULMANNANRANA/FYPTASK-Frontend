@@ -20,6 +20,7 @@ import ClashTaskScreen from '../screens/Tasks/ClashTaskScreen';
 
 import AddMember from '../screens/Managment/AddMember';
 import CreateGroup from '../screens/Managment/CreateGroup';
+import SelectVisibilityPeopleScreen from '../screens/Managment/SelectVisibilityPeopleScreen';
 import TaskGroupOverviewScreen from '../screens/Tasks/TaskGroupOverviewScreen';
 import GroupArrivalScreen from '../screens/Tasks/GroupArrivalScreen';
 import GroupArrivalAlarmScreen from '../screens/Tasks/GroupArrivalAlarmScreen';
@@ -132,6 +133,14 @@ const MainStack = () => {
       <Stack.Screen
         name="AddTaskLocationBased"
         component={AddTaskLocationBased}
+      />
+
+      {/* Custom Task Privacy & Visibility Management — "Selected
+          People" picker, used from AddTaskForm and from the task
+          detail screens' inline visibility editor. */}
+      <Stack.Screen
+        name="SelectVisibilityPeople"
+        component={SelectVisibilityPeopleScreen}
       />
 
       {/* =========================

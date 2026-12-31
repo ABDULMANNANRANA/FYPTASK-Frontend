@@ -355,9 +355,15 @@ const NotificationScreen = () => {
       // rather than the task detail, because the question they have is
       // "who is here?", not "what was the task?".
       if (item.kind === 'arrival') {
+        // The destination-stage notifications (real: "GroupDestinationArrived",
+        // demo: "DemoGroupDestinationArrived") also classify as 'arrival' via
+        // kindOf's substring match — this just tells the arrivals board which
+        // stage to highlight; the board itself needs no other change.
+        const isDestinationNotification = /destinationarriv/i.test(String(item.type || ''));
         navigation.navigate('GroupArrivalScreen', {
           taskId: item.taskId,
           title: item.taskTitle,
+          ...(isDestinationNotification ? { stage: 'destination' } : {}),
         });
         return;
       }

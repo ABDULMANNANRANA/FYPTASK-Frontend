@@ -1,7 +1,8 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -12,15 +13,20 @@ import {
   View,
 } from 'react-native';
 import Icon from '@react-native-vector-icons/ionicons';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { useFocusEffect } from '@react-navigation/native';
 
 import { useTheme } from '../../context/ThemeContext';
 import { putJson } from '../../services/locationApi';
+import { apiClient } from '../../utils/apiClient';
 import LocationCard from '../../components/LocationCard';
 import TaskDependenciesCard from '../../components/TaskDependenciesCard';
 import TaskPrioritySelector from '../../components/TaskPrioritySelector';
 import { takePickedLocation } from '../../services/locationPicker';
 import { DEFAULT_GEOFENCE_RADIUS_METERS } from '../../services/location';
+import { getArrivalStatus } from '../../services/groupArrival';
+import { pktNowWall, pktTodayString, formatWallTime, wallTimeString } from '../../utils/appTime';
+import { dateOnlyString, parseTaskDate } from '../../utils/taskDates';
 
 /**
  * Edit a LOCATION BASED task.
@@ -48,6 +54,12 @@ const EditTaskLocationBased = ({ navigation, route }) => {
 
   const task = route?.params?.task;
 
+  // IsGroupArrival itself is never edited here (converting a task between a
+  // plain group task and an arrival task is a bigger structural change the
+  // backend does not support) — but every OTHER arrival detail is, mirroring
+  // AddTaskForm exactly so Edit shows the same things Add let the creator set.
+  const isGroupArrival = task?.isGroupArrival === true;
+
   const [title, setTitle] = useState(task?.title || '');
   const [description, setDescription] = useState(task?.description || '');
   // Task priority (Low | Medium | High) — per task, personal or group.
@@ -66,18 +78,183 @@ const EditTaskLocationBased = ({ navigation, route }) => {
     geofenceEnabled: task?.geofenceEnabled ?? task?.GeofenceEnabled ?? true,
   });
 
+  // -------- Schedule for this place (Time Based / Non Time Based) --------
+  // Was previously missing from this screen entirely — every edit silently
+  // discarded the task's due date/time. Mirrors AddTaskForm exactly.
+  const [locationSchedule, setLocationSchedule] = useState(() =>
+    (task?.isTimeBased ?? task?.IsTimeBased) ? 'time' : 'non');
+  const [date, setDate] = useState(() => {
+    const parsed = parseTaskDate(
+      task?.dueDate ?? task?.DueDate,
+      task?.dueTime ?? task?.DueTime,
+    );
+    return Number.isNaN(parsed.getTime()) ? pktNowWall() : parsed;
+  });
+  const [picker, setPicker] = useState(null);
+  const isTimeBased = locationSchedule === 'time';
+
+  // -------- Group arrival — building / floor / destination stages --------
+  // All loaded fresh from the server on mount (below), since the partial
+  // `task` object handed over by navigation does not carry these.
+  const [destinationName, setDestinationName] = useState('');
+  const [destinationAddress, setDestinationAddress] = useState('');
+  const [requiredMemberIds, setRequiredMemberIds] = useState([]);
+  const [buildingPoint, setBuildingPoint] = useState({
+    latitude: null, longitude: null, geofenceRadiusMeters: 50, geofenceEnabled: false,
+  });
+  const [finalDestinationPoint, setFinalDestinationPoint] = useState({
+    latitude: null, longitude: null, geofenceRadiusMeters: 25, geofenceEnabled: false,
+  });
+  const [floorLabel, setFloorLabel] = useState('');
+  const [viewerUserId, setViewerUserId] = useState(null);
+  const [members, setMembers] = useState([]);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersError, setMembersError] = useState('');
+  const [detailsLoading, setDetailsLoading] = useState(isGroupArrival);
+  const [detailsError, setDetailsError] = useState('');
+
   const hasPlace = geofence.latitude !== null && geofence.longitude !== null;
 
-  // Collect the spot chosen on the map when we come back into focus.
+  // Collect the spot chosen on the map when we come back into focus —
+  // routed by which LocationCard opened the picker (destination / building /
+  // final destination), same pattern as AddTaskForm.
   useFocusEffect(
     useCallback(() => {
       const picked = takePickedLocation();
 
-      if (picked) {
-        setGeofence(current => ({ ...current, ...picked }));
+      if (!picked) {
+        return;
       }
+
+      if (picked.target === 'building') {
+        setBuildingPoint(current => ({ ...current, ...picked }));
+        return;
+      }
+
+      if (picked.target === 'finalDestination') {
+        setFinalDestinationPoint(current => ({ ...current, ...picked }));
+        return;
+      }
+
+      setGeofence(current => ({ ...current, ...picked }));
     }, []),
   );
+
+  // Full current arrival details — the partial task object navigation
+  // carries does not include destination name/address, required members,
+  // or the building/floor/destination fields, so this task fetches them.
+  useEffect(() => {
+    if (!isGroupArrival || !task?.id) {
+      return;
+    }
+
+    let active = true;
+
+    (async () => {
+      setDetailsLoading(true);
+      setDetailsError('');
+
+      try {
+        const result = await getArrivalStatus(task.id);
+
+        if (!result?.success || !result?.data) {
+          throw new Error(result?.message || 'Could not load arrival details.');
+        }
+
+        if (!active) {
+          return;
+        }
+
+        const data = result.data;
+
+        setDestinationName(data.destinationName || '');
+        setDestinationAddress(data.destinationAddress || '');
+        setRequiredMemberIds((data.members || []).map(member => Number(member.userId)));
+        setViewerUserId(data.viewerUserId ?? null);
+
+        setGeofence(current => ({
+          ...current,
+          latitude: data.latitude ?? current.latitude,
+          longitude: data.longitude ?? current.longitude,
+          geofenceRadiusMeters: data.geofenceRadiusMeters ?? current.geofenceRadiusMeters,
+        }));
+
+        setBuildingPoint({
+          latitude: data.buildingLatitude ?? null,
+          longitude: data.buildingLongitude ?? null,
+          geofenceRadiusMeters: data.buildingGeofenceRadiusMeters || 50,
+          geofenceEnabled: data.hasBuildingStage === true,
+        });
+
+        setFinalDestinationPoint({
+          latitude: data.destinationLatitude ?? null,
+          longitude: data.destinationLongitude ?? null,
+          geofenceRadiusMeters: data.destinationGeofenceRadiusMeters || 25,
+          geofenceEnabled: data.hasDestinationStage === true,
+        });
+
+        setFloorLabel(data.floorLabel || '');
+      } catch (failure) {
+        if (active) {
+          setDetailsError(failure?.message || 'Could not load arrival details.');
+        }
+      } finally {
+        if (active) {
+          setDetailsLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [isGroupArrival, task?.id]);
+
+  // The full group roster, so a member can be ADDED as required, not just
+  // removed — same endpoint and shape AddTaskForm already uses.
+  useEffect(() => {
+    if (!isGroupArrival || !task?.groupId) {
+      return;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+    setMembersLoading(true);
+    setMembersError('');
+
+    (async () => {
+      try {
+        const response = await apiClient(`/Managment/group/${task.groupId}/members`, { signal: controller.signal });
+
+        if (!response?.success || !Array.isArray(response?.data?.members)) {
+          throw new Error('Group members could not be loaded.');
+        }
+
+        const eligible = response.data.members.filter(member => member.isRegistered !== false &&
+          Number.isSafeInteger(Number(member.userId)) && Number(member.userId) > 0 &&
+          (viewerUserId == null || Number(member.userId) !== Number(viewerUserId)));
+
+        if (!active) {
+          return;
+        }
+
+        setMembers(eligible);
+      } catch (failure) {
+        if (active) {
+          setMembersError(failure.message || 'Group members could not be loaded.');
+        }
+      } finally {
+        if (active) {
+          setMembersLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [isGroupArrival, task?.groupId, viewerUserId]);
 
   // ---------------------------------------------------------------- theme
 
@@ -110,6 +287,24 @@ const EditTaskLocationBased = ({ navigation, route }) => {
     navigation.navigate('EditTaskNonTimeBased', { task: carriedTask });
   };
 
+  const changeDate = (event, value) => {
+    if (Platform.OS === 'android' || event?.type === 'dismissed') {
+      setPicker(null);
+    }
+    if (!value || event?.type === 'dismissed') {
+      return;
+    }
+    setDate(previous => {
+      const next = new Date(previous);
+      if (picker === 'date') {
+        next.setFullYear(value.getFullYear(), value.getMonth(), value.getDate());
+      } else {
+        next.setHours(value.getHours(), value.getMinutes(), 0, 0);
+      }
+      return next;
+    });
+  };
+
   // ---------------------------------------------------------------- save
 
   const saveTask = async () => {
@@ -136,6 +331,26 @@ const EditTaskLocationBased = ({ navigation, route }) => {
       return;
     }
 
+    if (isGroupArrival && requiredMemberIds.length === 0) {
+      Alert.alert('Select required members', 'Choose at least one other registered group member who must arrive.');
+      return;
+    }
+
+    if (isGroupArrival && ![100, 200, 500].includes(Number(geofence.geofenceRadiusMeters))) {
+      Alert.alert('Choose a radius', 'Arrival tasks need a radius of 100, 200, or 500 metres.');
+      return;
+    }
+
+    if (isTimeBased && date.getTime() <= Date.now()) {
+      Alert.alert('Due time has passed', 'Please choose a future date and time for this task.');
+      return;
+    }
+
+    if (!isTimeBased && dateOnlyString(date) < pktTodayString()) {
+      Alert.alert('Due date has passed', 'Please choose today or a future date for this task.');
+      return;
+    }
+
     try {
       setLoading(true);
 
@@ -144,15 +359,28 @@ const EditTaskLocationBased = ({ navigation, route }) => {
         description: description.trim(),
         priority,
 
-        // Location based: no date, no time — the place is the trigger.
-        dueDate: null,
-        dueTime: null,
-        isTimeBased: false,
+        dueDate: dateOnlyString(date),
+        dueTime: isTimeBased ? wallTimeString(date) : null,
+        isTimeBased,
 
         latitude: geofence.latitude,
         longitude: geofence.longitude,
         geofenceRadiusMeters: geofence.geofenceRadiusMeters,
         geofenceEnabled: geofence.geofenceEnabled && hasPlace,
+
+        // -------- Group arrival — building / floor / destination stages --------
+        ...(isGroupArrival ? {
+          destinationName: destinationName.trim() || title.trim(),
+          destinationAddress: destinationAddress.trim(),
+          requiredMemberIds,
+          buildingLatitude: buildingPoint.latitude,
+          buildingLongitude: buildingPoint.longitude,
+          buildingGeofenceRadiusMeters: buildingPoint.geofenceRadiusMeters,
+          destinationLatitude: finalDestinationPoint.latitude,
+          destinationLongitude: finalDestinationPoint.longitude,
+          destinationGeofenceRadiusMeters: finalDestinationPoint.geofenceRadiusMeters,
+          floorLabel: floorLabel.trim(),
+        } : {}),
       });
 
       if (!data?.success) {
@@ -184,7 +412,8 @@ const EditTaskLocationBased = ({ navigation, route }) => {
   // ---------------------------------------------------------------- ui
 
   const canSubmit =
-    !loading && Boolean(title.trim()) && Boolean(description.trim()) && hasPlace;
+    !loading && !detailsLoading && Boolean(title.trim()) && Boolean(description.trim()) && hasPlace &&
+    (!isGroupArrival || requiredMemberIds.length > 0);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
@@ -233,10 +462,10 @@ const EditTaskLocationBased = ({ navigation, route }) => {
           <View style={styles.radioContainer}>
             {/* (1) TIME BASED */}
             <TouchableOpacity
-              style={[styles.radioItem, { borderColor: borderClr }]}
+              style={[styles.radioItem, { borderColor: borderClr, opacity: isGroupArrival ? 0.5 : 1 }]}
               onPress={switchToTimeBased}
               activeOpacity={0.7}
-              disabled={loading}
+              disabled={loading || isGroupArrival}
             >
               <View style={[styles.radioOuter, { borderColor: subTextColor }]} />
 
@@ -255,10 +484,10 @@ const EditTaskLocationBased = ({ navigation, route }) => {
 
             {/* (2) NON-TIME BASED */}
             <TouchableOpacity
-              style={[styles.radioItem, { borderColor: borderClr }]}
+              style={[styles.radioItem, { borderColor: borderClr, opacity: isGroupArrival ? 0.5 : 1 }]}
               onPress={switchToNonTimeBased}
               activeOpacity={0.7}
-              disabled={loading}
+              disabled={loading || isGroupArrival}
             >
               <View style={[styles.radioOuter, { borderColor: subTextColor }]} />
 
@@ -305,6 +534,83 @@ const EditTaskLocationBased = ({ navigation, route }) => {
               <Icon name="location-outline" size={18} color={primaryColor} />
             </TouchableOpacity>
           </View>
+        </View>
+
+        {/* ---------------------------------- SCHEDULE FOR THIS PLACE */}
+        <View style={[styles.card, { backgroundColor: cardBg, borderColor: borderClr }]}>
+          <Text style={[styles.label, { color: textColor }]}>Schedule for this place</Text>
+
+          {['time', 'non'].map(value => (
+            <TouchableOpacity
+              key={value}
+              disabled={loading}
+              onPress={() => setLocationSchedule(value)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: locationSchedule === value }}
+              style={styles.scheduleOption}
+            >
+              <Icon
+                name={locationSchedule === value ? 'radio-button-on' : 'radio-button-off'}
+                size={22}
+                color={primaryColor}
+              />
+              <Text style={[styles.radioLabelText, { color: textColor }]}>
+                {value === 'time' ? 'Time Based (date and time)' : 'Non Time Based (date only)'}
+              </Text>
+            </TouchableOpacity>
+          ))}
+
+          <Text style={[styles.label, { color: textColor, marginTop: 10 }]}>Due date</Text>
+          <TouchableOpacity
+            accessibilityLabel="Choose due date"
+            disabled={loading}
+            onPress={() => setPicker('date')}
+            style={[styles.dateField, { backgroundColor: inputBg, borderColor: borderClr }]}
+          >
+            <Icon name="calendar-outline" size={20} color={primaryColor} />
+            <Text style={[styles.dateText, { color: textColor }]}>{dateOnlyString(date)}</Text>
+          </TouchableOpacity>
+
+          {isTimeBased ? (
+            <>
+              <Text style={[styles.label, { color: textColor, marginTop: 10 }]}>Due time</Text>
+              <TouchableOpacity
+                accessibilityLabel="Choose due time"
+                disabled={loading}
+                onPress={() => setPicker('time')}
+                style={[styles.dateField, { backgroundColor: inputBg, borderColor: borderClr }]}
+              >
+                <Icon name="time-outline" size={20} color={primaryColor} />
+                <Text style={[styles.dateText, { color: textColor }]}>{formatWallTime(date)}</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
+
+          {isTimeBased && date.getTime() <= Date.now() ? (
+            <Text style={[styles.helper, { color: '#DC2626', marginTop: 8 }]}>
+              This due time has already passed — please choose a future time.
+            </Text>
+          ) : !isTimeBased && dateOnlyString(date) < pktTodayString() ? (
+            <Text style={[styles.helper, { color: '#DC2626', marginTop: 8 }]}>
+              This due date has already passed — please choose today or a future date.
+            </Text>
+          ) : null}
+
+          {picker ? (
+            <View>
+              <DateTimePicker
+                value={date}
+                mode={picker}
+                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                onChange={changeDate}
+              />
+              {Platform.OS === 'ios' ? (
+                <TouchableOpacity onPress={() => setPicker(null)} style={styles.doneBtn}>
+                  <Text style={[styles.doneBtnText, { color: primaryColor }]}>Done</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         {/* --------------------------------------------------- TITLE */}
@@ -361,7 +667,110 @@ const EditTaskLocationBased = ({ navigation, route }) => {
           value={geofence}
           onChange={setGeofence}
           navigation={navigation}
+          arrivalMode={isGroupArrival}
         />
+
+        {/* ---------------------------------- GROUP ARRIVAL DETAILS ---------------------------------- */}
+        {isGroupArrival ? (
+          <View style={[styles.card, { backgroundColor: cardBg, borderColor: borderClr }]}>
+            <Text style={[styles.label, { color: textColor }]}>Arrival Alert</Text>
+            <Text style={[styles.helper, { color: subTextColor }]}>
+              This is a group arrival task — required members are notified to
+              arrive, and the creator is alerted once everyone has.
+            </Text>
+
+            {detailsError ? (
+              <Text style={[styles.helper, { color: '#DC2626' }]}>{detailsError}</Text>
+            ) : null}
+
+            {detailsLoading ? (
+              <ActivityIndicator color={primaryColor} />
+            ) : (
+              <>
+                <Text style={[styles.label, { color: textColor }]}>Destination name</Text>
+                <TextInput
+                  value={destinationName}
+                  onChangeText={setDestinationName}
+                  editable={!loading}
+                  placeholder="e.g. Conference Room"
+                  placeholderTextColor={subTextColor}
+                  style={[styles.input, { color: textColor, backgroundColor: inputBg, borderColor: borderClr }]}
+                />
+
+                <Text style={[styles.label, { color: textColor, marginTop: 14 }]}>Destination address (optional)</Text>
+                <TextInput
+                  value={destinationAddress}
+                  onChangeText={setDestinationAddress}
+                  editable={!loading}
+                  placeholder="Street, area, city"
+                  placeholderTextColor={subTextColor}
+                  style={[styles.input, { color: textColor, backgroundColor: inputBg, borderColor: borderClr }]}
+                />
+
+                <Text style={[styles.label, { color: textColor, marginTop: 14 }]}>Required members</Text>
+                {members.map(member => {
+                  const id = Number(member.userId);
+                  const checked = requiredMemberIds.includes(id);
+                  return (
+                    <TouchableOpacity
+                      key={`required-${id}`}
+                      disabled={loading}
+                      onPress={() => setRequiredMemberIds(current =>
+                        checked ? current.filter(value => value !== id) : [...current, id])}
+                      style={styles.member}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked }}
+                    >
+                      <Icon name={checked ? 'checkbox' : 'square-outline'} size={22} color={primaryColor} />
+                      <Text style={[styles.memberName, { color: textColor }]}>
+                        {member.name || member.firstName || 'Group member'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                {membersLoading ? <ActivityIndicator color={primaryColor} /> : null}
+                {membersError ? <Text style={[styles.helper, { color: '#DC2626' }]}>{membersError}</Text> : null}
+                {!membersLoading && !members.length ? (
+                  <Text style={[styles.helper, { color: subTextColor }]}>No registered members are available to select.</Text>
+                ) : null}
+
+                <Text style={[styles.helper, { color: subTextColor, marginTop: 10 }]}>
+                  Optional: add a building point and/or an exact final destination for a
+                  more precise, multi-stage arrival. Leave these unset for a simple
+                  one-stage arrival alert.
+                </Text>
+
+                <LocationCard
+                  value={buildingPoint}
+                  onChange={patch => setBuildingPoint(current => ({ ...current, ...patch }))}
+                  navigation={navigation}
+                  title="Building Point"
+                  radiusOptions={[25, 50, 100]}
+                  pickerTarget="building"
+                />
+
+                <Text style={[styles.label, { color: textColor }]}>Expected floor (optional)</Text>
+                <TextInput
+                  value={floorLabel}
+                  onChangeText={setFloorLabel}
+                  editable={!loading}
+                  placeholder="e.g. 3rd Floor"
+                  placeholderTextColor={subTextColor}
+                  style={[styles.input, { color: textColor, backgroundColor: inputBg, borderColor: borderClr }]}
+                />
+
+                <LocationCard
+                  value={finalDestinationPoint}
+                  onChange={patch => setFinalDestinationPoint(current => ({ ...current, ...patch }))}
+                  navigation={navigation}
+                  title="Final Destination"
+                  radiusOptions={[10, 25, 50]}
+                  pickerTarget="finalDestination"
+                />
+              </>
+            )}
+          </View>
+        ) : null}
 
         {/* Task 4 — dependencies (same shared card as the task screens) */}
         <TaskDependenciesCard taskId={task?.id} task={task} groupId={task?.groupId} />
@@ -466,6 +875,55 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 14,
     minHeight: 96,
+  },
+
+  helper: {
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: 10,
+  },
+
+  scheduleOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+  },
+
+  dateField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+
+  dateText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+
+  doneBtn: {
+    alignSelf: 'flex-end',
+  },
+
+  doneBtnText: {
+    fontWeight: '700',
+    paddingVertical: 10,
+  },
+
+  member: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 11,
+  },
+
+  memberName: {
+    fontSize: 14,
+    flex: 1,
   },
 
   radioContainer: {

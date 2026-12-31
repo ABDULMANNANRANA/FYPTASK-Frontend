@@ -2,10 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
+  Keyboard,
+  Pressable,
   SafeAreaView,
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -23,6 +27,19 @@ import {
   getPickerDraft,
   setPickedLocation,
 } from '../../services/locationPicker';
+import { isWithinPakistan, searchPlaces } from '../../services/placeSearch';
+
+// Below this many characters a query is too short to be worth a network
+// call - most keystrokes while starting a word would otherwise fire one.
+const SEARCH_MIN_LENGTH = 3;
+
+// How long to wait after the last keystroke before searching.
+const SEARCH_DEBOUNCE_MS = 450;
+
+// Zoomed in enough to see a specific address, used when flying to a search
+// result - the map's normal initial zoom is derived from the geofence
+// radius instead, which is often too far out for this.
+const SEARCH_RESULT_ZOOM = 16;
 
 // Used only when we have neither a saved place nor a GPS fix to open at.
 const FALLBACK_CENTER = { latitude: 33.6844, longitude: 73.0479 };
@@ -315,8 +332,9 @@ const buildMapHtml = ({
         return true;
       };
 
-      window.recenter = function (lat, lng) {
-        map.setView([lat, lng], map.getZoom(), { animate: true });
+      window.recenter = function (lat, lng, zoom) {
+        var nextZoom = (typeof zoom === 'number') ? zoom : map.getZoom();
+        map.setView([lat, lng], nextZoom, { animate: true });
         return true;
       };
     };
@@ -449,6 +467,17 @@ const LocationPickerScreen = ({ navigation, route }) => {
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(null);
   const [tileWarning, setTileWarning] = useState(false);
+
+  // ------------------------------------------------------------- search
+  const [searchText, setSearchText] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState(null);
+  const [suggestions, setSuggestions] = useState([]);
+
+  const searchTimerRef = useRef(null);
+  const searchAbortRef = useRef(null);
+  const lastQueryRef = useRef('');
 
   // Built once, from an already-validated point. Later changes go in through
   // injectJavaScript, so the map is never torn down while being dragged.
@@ -613,14 +642,164 @@ const LocationPickerScreen = ({ navigation, route }) => {
       geofenceRadiusMeters: radius,
       geofenceEnabled: true,
       source: 'map',
+      // Echoes whichever LocationCard opened this screen (destination /
+      // building / final destination) back to the caller, so a screen with
+      // more than one LocationCard knows which field to update. Absent for
+      // the two original call sites, exactly as before this feature.
+      target: draft?.target ?? null,
     });
 
     navigation.goBack();
-  }, [center, navigation, position, radius]);
+  }, [center, navigation, position, radius, draft]);
+
+  // -------------------------------------------------------------- search
+
+  const runSearch = useCallback(async query => {
+    searchAbortRef.current?.abort();
+
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    lastQueryRef.current = query;
+
+    setSearchLoading(true);
+    setSearchError(null);
+
+    try {
+      const results = await searchPlaces(query, { signal: controller.signal });
+
+      // A newer search may have started while this one was in flight.
+      if (searchAbortRef.current !== controller) {
+        return;
+      }
+
+      setSuggestions(results);
+    } catch (searchFailure) {
+      if (
+        searchFailure?.kind === 'aborted' ||
+        searchAbortRef.current !== controller
+      ) {
+        return;
+      }
+
+      setSuggestions([]);
+      setSearchError(
+        searchFailure?.kind === 'network'
+          ? 'Could not reach the search service. Check your internet connection.'
+          : searchFailure?.message || 'Search failed. Please try again.'
+      );
+    } finally {
+      if (searchAbortRef.current === controller) {
+        setSearchLoading(false);
+      }
+    }
+  }, []);
+
+  const handleSearchChange = useCallback(
+    text => {
+      setSearchText(text);
+      setSearchOpen(true);
+
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+        searchTimerRef.current = null;
+      }
+
+      const trimmed = text.trim();
+
+      if (trimmed.length < SEARCH_MIN_LENGTH) {
+        searchAbortRef.current?.abort();
+        setSuggestions([]);
+        setSearchError(null);
+        setSearchLoading(false);
+        return;
+      }
+
+      searchTimerRef.current = setTimeout(() => {
+        runSearch(trimmed);
+      }, SEARCH_DEBOUNCE_MS);
+    },
+    [runSearch]
+  );
+
+  const handleSearchClear = useCallback(() => {
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+
+    searchAbortRef.current?.abort();
+
+    setSearchText('');
+    setSuggestions([]);
+    setSearchError(null);
+    setSearchLoading(false);
+    setSearchOpen(false);
+  }, []);
+
+  const handleSearchRetry = useCallback(() => {
+    if (lastQueryRef.current) {
+      runSearch(lastQueryRef.current);
+    }
+  }, [runSearch]);
+
+  // Selecting a result moves the map the same way "my location" does -
+  // through the existing centre state + injectJavaScript, nothing new.
+  const handleSelectSuggestion = useCallback(
+    item => {
+      if (!isPoint(item) || !isWithinPakistan(item.latitude, item.longitude)) {
+        setSearchError("That result isn't in Pakistan - try another search.");
+        return;
+      }
+
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+        searchTimerRef.current = null;
+      }
+
+      searchAbortRef.current?.abort();
+
+      // Same guard a manual drag sets, so a GPS fix landing right after a
+      // search selection cannot yank the view back to the user's position.
+      draggedRef.current = true;
+
+      setCenter({
+        latitude: Number(item.latitude),
+        longitude: Number(item.longitude),
+      });
+
+      runInMap(
+        `window.recenter(${item.latitude}, ${item.longitude}, ${SEARCH_RESULT_ZOOM});`
+      );
+
+      setSearchText(item.label);
+      setSuggestions([]);
+      setSearchError(null);
+      setSearchOpen(false);
+      Keyboard.dismiss();
+    },
+    [runInMap]
+  );
+
+  // Cancel any pending debounce/request when the screen unmounts.
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+      }
+
+      searchAbortRef.current?.abort();
+    };
+  }, []);
 
   // ---------------------------------------------------------------- render
 
   const canConfirm = mapReady && isPoint(center);
+  const showSearchPanel =
+    searchOpen &&
+    (searchLoading ||
+      !!searchError ||
+      suggestions.length > 0 ||
+      searchText.trim().length >= SEARCH_MIN_LENGTH);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
@@ -701,6 +880,130 @@ const LocationPickerScreen = ({ navigation, route }) => {
             </Text>
           </View>
         ) : null}
+
+        {/* Tap outside the search bar/panel to close it, without blocking
+            map drags the rest of the time. */}
+        {showSearchPanel ? (
+          <Pressable
+            style={styles.searchBackdrop}
+            onPress={() => {
+              setSearchOpen(false);
+              Keyboard.dismiss();
+            }}
+          />
+        ) : null}
+
+        {/* Search - results are restricted to Pakistan, see placeSearch.js */}
+        <View style={styles.searchWrap} pointerEvents="box-none">
+          <View
+            style={[
+              styles.searchBar,
+              { backgroundColor: cardBg, borderColor: borderClr },
+            ]}
+          >
+            <Icon name="search-outline" size={18} color={subTextColor} />
+
+            <TextInput
+              value={searchText}
+              onChangeText={handleSearchChange}
+              onFocus={() => setSearchOpen(true)}
+              placeholder="Search places in Pakistan"
+              placeholderTextColor={subTextColor}
+              style={[styles.searchInput, { color: textColor }]}
+              accessibilityLabel="Search places in Pakistan"
+              returnKeyType="search"
+            />
+
+            {searchLoading ? (
+              <ActivityIndicator size="small" color={primaryColor} />
+            ) : searchText.length > 0 ? (
+              <TouchableOpacity
+                onPress={handleSearchClear}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Icon name="close-circle" size={18} color={subTextColor} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {showSearchPanel ? (
+            <View
+              style={[
+                styles.searchPanel,
+                { backgroundColor: cardBg, borderColor: borderClr },
+              ]}
+            >
+              {searchError ? (
+                <TouchableOpacity
+                  style={styles.searchStateRow}
+                  onPress={handleSearchRetry}
+                  accessibilityRole="button"
+                >
+                  <Icon
+                    name="alert-circle-outline"
+                    size={16}
+                    color={subTextColor}
+                  />
+                  <Text
+                    style={[styles.searchStateText, { color: subTextColor }]}
+                  >
+                    {searchError} Tap to retry.
+                  </Text>
+                </TouchableOpacity>
+              ) : searchLoading && suggestions.length === 0 ? (
+                <View style={styles.searchStateRow}>
+                  <ActivityIndicator size="small" color={primaryColor} />
+                  <Text
+                    style={[styles.searchStateText, { color: subTextColor }]}
+                  >
+                    Searching...
+                  </Text>
+                </View>
+              ) : suggestions.length === 0 ? (
+                <View style={styles.searchStateRow}>
+                  <Text
+                    style={[styles.searchStateText, { color: subTextColor }]}
+                  >
+                    No places found in Pakistan.
+                  </Text>
+                </View>
+              ) : (
+                <FlatList
+                  data={suggestions}
+                  keyExtractor={suggestion => suggestion.id}
+                  keyboardShouldPersistTaps="handled"
+                  style={styles.searchList}
+                  renderItem={({ item }) => (
+                    <TouchableOpacity
+                      style={[
+                        styles.searchRow,
+                        { borderBottomColor: borderClr },
+                      ]}
+                      onPress={() => handleSelectSuggestion(item)}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={item.label}
+                    >
+                      <Icon
+                        name="location-outline"
+                        size={16}
+                        color={primaryColor}
+                      />
+                      <Text
+                        style={[styles.searchRowText, { color: textColor }]}
+                        numberOfLines={2}
+                      >
+                        {item.label}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                />
+              )}
+            </View>
+          ) : null}
+        </View>
 
         {/* My location */}
         <TouchableOpacity
@@ -849,6 +1152,74 @@ const styles = StyleSheet.create({
   },
 
   tileBannerText: { fontSize: 11.5, marginLeft: 6 },
+
+  searchBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 5,
+  },
+
+  searchWrap: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    right: 12,
+    zIndex: 10,
+  },
+
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
+
+  searchInput: {
+    flex: 1,
+    marginLeft: 8,
+    fontSize: 13.5,
+    paddingVertical: 0,
+  },
+
+  searchPanel: {
+    marginTop: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    maxHeight: 260,
+    overflow: 'hidden',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
+
+  searchList: { maxHeight: 260 },
+
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+
+  searchRowText: { flex: 1, marginLeft: 8, fontSize: 13 },
+
+  searchStateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+  },
+
+  searchStateText: { flex: 1, marginLeft: 8, fontSize: 12.5 },
 
   myLocationBtn: {
     position: 'absolute',
